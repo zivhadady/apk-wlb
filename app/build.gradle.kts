@@ -58,6 +58,33 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
+
+    lint {
+        abortOnError = true
+        checkDependencies = true
+        // Security-relevant checks always fail the build.
+        error += setOf(
+            "AllowBackup",
+            "BadHostnameVerifier",
+            "ExportedContentProvider",
+            "ExportedPreferenceActivity",
+            "ExportedReceiver",
+            "ExportedService",
+            "HardcodedDebugMode",
+            "InsecureBaseConfiguration",
+            "MutableImplicitPendingIntent",
+            "PackagedPrivateKey",
+            "SetJavaScriptEnabled",
+            "TrustAllX509TrustManager",
+            "UnprotectedSMSBroadcastReceiver",
+            "UnsafeImplicitIntentLaunch",
+            "UnsafeIntentLaunch",
+            "UnspecifiedImmutableFlag",
+            "UseCheckPermission",
+            "WorldReadableFiles",
+            "WorldWriteableFiles",
+        )
+    }
 }
 
 dependencies {

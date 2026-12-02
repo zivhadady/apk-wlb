@@ -54,6 +54,22 @@ class BalanceCalculatorTest {
         assertEquals(BalanceLevel.BURNOUT, week.level)
     }
 
+    @Test fun dayOverUnderIsMinutesAgainstDailyGoal() {
+        // 9–17 with 30 min break = 450 min, goal 480 → 30 under
+        val under = BalanceCalculator.dayScore(monday, listOf(session(monday, 9, 17)), settings, zone)
+        assertEquals(-30, under.overUnderMinutes)
+        // 9–18 with 15 min break = 525 min → 45 over
+        val over = BalanceCalculator.dayScore(monday, listOf(session(monday, 9, 18, breakMin = 15)), settings, zone)
+        assertEquals(45, over.overUnderMinutes)
+        // Nothing logged on a work day → whole goal under; Saturday has no goal
+        assertEquals(-480, BalanceCalculator.dayScore(monday, emptyList(), settings, zone).overUnderMinutes)
+        val saturday = monday.plusDays(5)
+        assertEquals(120, BalanceCalculator.dayScore(saturday, listOf(session(saturday, 10, 12, breakMin = 0)), settings, zone).overUnderMinutes)
+        assertEquals("+45 min", BalanceCalculator.formatOverUnder(45))
+        assertEquals("−30 min", BalanceCalculator.formatOverUnder(-30))
+        assertEquals("±0 min", BalanceCalculator.formatOverUnder(0))
+    }
+
     @Test fun formatMinutes() {
         assertEquals("45m", BalanceCalculator.formatMinutes(45))
         assertEquals("2h", BalanceCalculator.formatMinutes(120))
