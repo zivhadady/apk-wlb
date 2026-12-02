@@ -27,12 +27,14 @@ jobs:
   release:
     name: Build & Publish Release
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Resolve release version
         id: meta
@@ -69,43 +71,50 @@ jobs:
           echo "prerelease=${IS_PRERELEASE}" >> "${GITHUB_OUTPUT}"
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: "21"
 
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        with:
+          cache-read-only: true
+
+      - name: Validate Gradle wrapper
+        uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
 
       - name: Configure release signing (optional)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: |
           if [ -n "${KEYSTORE_BASE64}" ]; then
-            echo "${KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/release.jks"
+            umask 077
+            printf '%s' "${KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/release.jks"
             echo "KEYSTORE_PATH=${RUNNER_TEMP}/release.jks" >> "${GITHUB_ENV}"
             echo "Using release keystore from repository secrets."
           else
             echo "::notice::KEYSTORE_BASE64 secret not set; falling back to debug signing key."
           fi
 
-      - name: Run unit tests
-        run: ./gradlew testDebugUnitTest
-
-      - name: Build release APK and AAB
+      - name: Test and build release APK and AAB
         env:
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
         run: |
-          ./gradlew assembleRelease bundleRelease \
-            -PversionName="${{ steps.meta.outputs.version }}" \
-            -PversionCode="${{ steps.meta.outputs.version_code }}"
+          ./gradlew --parallel --build-cache --console=plain \
+            testDebugUnitTest assembleRelease bundleRelease \
+            -PversionName="${VERSION}" \
+            -PversionCode="${VERSION_CODE}"
 
       - name: Prepare release assets
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
         run: |
           mkdir -p dist
-          VERSION="${{ steps.meta.outputs.version }}"
           cp app/build/outputs/apk/release/app-release.apk "dist/Balance-${VERSION}.apk"
           cp app/build/outputs/bundle/release/app-release.aab "dist/Balance-${VERSION}.aab"
           (
@@ -114,7 +123,7 @@ jobs:
           )
 
       - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           name: Balance ${{ steps.meta.outputs.tag }}

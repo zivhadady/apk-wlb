@@ -27,6 +27,11 @@ data class DayScore(
     val energyPoints: Int,
     val eveningPoints: Int,
     val overworkPenalty: Int,
+    /**
+     * Minutes over (+) or under (−) the daily goal. On days off and non-work days the goal is 0,
+     * so anything worked counts as over.
+     */
+    val overUnderMinutes: Int = 0,
 ) {
     companion object {
         const val HOURS_MAX = 60
@@ -207,11 +212,13 @@ object BalanceCalculator {
         val day = sessions.filter { startDate(it.start, zone) == date }
         val stats = dayStats(date, sessions, settings, zone)
         val worked = stats.workedMinutes
-        absences.firstOrNull { it.date == date }?.let { a ->
-            return DayScore(date, worked, null, a.type.label, 0, 0, 0, 0, 0)
+        val absence = absences.firstOrNull { it.date == date }
+        val overUnder = worked - if (stats.isWorkDay && absence == null) settings.dailyGoalMinutes else 0
+        if (absence != null) {
+            return DayScore(date, worked, null, absence.type.label, 0, 0, 0, 0, 0, overUnder)
         }
         if (worked == 0) {
-            return DayScore(date, 0, null, if (stats.isWorkDay) "Nothing logged" else "Rest day", 0, 0, 0, 0, 0)
+            return DayScore(date, 0, null, if (stats.isWorkDay) "Nothing logged" else "Rest day", 0, 0, 0, 0, 0, overUnder)
         }
         val goal = settings.dailyGoalMinutes.coerceAtLeast(1)
         val hours = (DayScore.HOURS_MAX * minOf(worked, goal) / goal)
@@ -247,7 +254,7 @@ object BalanceCalculator {
             score >= 50 -> "Okay"
             else -> "Light day"
         }
-        return DayScore(date, worked, score, label, hours, breaks, energy, evening, penalty)
+        return DayScore(date, worked, score, label, hours, breaks, energy, evening, penalty, overUnder)
     }
 
     /**
@@ -306,6 +313,13 @@ object BalanceCalculator {
         absences.count { !it.date.isBefore(from) && !it.date.isAfter(to) && it.date.dayOfWeek in workDays }
 
     fun startDate(millis: Long, zone: ZoneId): LocalDate = Instant.ofEpochMilli(millis).atZone(zone).toLocalDate()
+
+    /** "+45 min" over, "−30 min" under, "±0 min" right on the goal. */
+    fun formatOverUnder(minutes: Int): String = when {
+        minutes > 0 -> "+$minutes min"
+        minutes < 0 -> "−${-minutes} min"
+        else -> "±0 min"
+    }
 
     fun formatMinutes(minutes: Int): String {
         val h = minutes / 60

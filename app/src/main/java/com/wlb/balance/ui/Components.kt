@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.wlb.balance.data.BalanceCalculator
 import com.wlb.balance.data.BalanceLevel
 import com.wlb.balance.data.BalanceCalculator.formatMinutes
 import com.wlb.balance.data.DayStats
@@ -295,11 +296,21 @@ fun DailyScoresCard(days: List<DayScore>, modifier: Modifier = Modifier) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(d.date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")))
-                        Text(
-                            if (d.workedMinutes > 0) formatMinutes(d.workedMinutes) + " worked" else "—",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        Row {
+                            Text(
+                                if (d.workedMinutes > 0) formatMinutes(d.workedMinutes) + " worked" else "—",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (d.workedMinutes > 0 || d.overUnderMinutes != 0) {
+                                Text(
+                                    " · " + BalanceCalculator.formatOverUnder(d.overUnderMinutes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = overUnderColor(d.overUnderMinutes),
+                                )
+                            }
+                        }
                     }
                     Text(d.label, style = MaterialTheme.typography.bodySmall, color = c)
                     Spacer(Modifier.width(10.dp))
@@ -313,6 +324,14 @@ fun DailyScoresCard(days: List<DayScore>, modifier: Modifier = Modifier) {
             }
         }
     }
+}
+
+/** Over the goal in the good color, under it in amber, on the goal neutral. */
+@Composable
+fun overUnderColor(minutes: Int): Color = when {
+    minutes > 0 -> GoodColor
+    minutes < 0 -> WatchColor
+    else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 fun formatClock(millis: Long): String {

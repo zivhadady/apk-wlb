@@ -78,6 +78,13 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
     val progress = workedMillis.toFloat() / goalMillis
     val over = workedMillis > goalMillis
 
+    // Score today including the session that's still running.
+    val withActive = if (active == null) data.sessions else data.sessions + WorkSession(
+        id = -1, start = active.start, end = now,
+        breakMillis = active.breakMillis(now), breakCount = active.breakCount,
+    )
+    val todayScore = BalanceCalculator.dayScore(today, withActive, settings, zone, data.absences)
+
     val greeting = when (LocalTime.now().hour) {
         in 5..11 -> "Good morning"
         in 12..17 -> "Good afternoon"
@@ -112,6 +119,12 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
                 Text(
                     "of ${formatMinutes(settings.dailyGoalMinutes)} goal",
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                val ou = todayScore.overUnderMinutes
+                Text(
+                    BalanceCalculator.formatOverUnder(ou) + if (ou >= 0) " over" else " under",
+                    color = overUnderColor(ou),
+                    fontWeight = FontWeight.SemiBold,
                 )
                 Spacer(Modifier.height(8.dp))
                 val status = when {
@@ -183,13 +196,8 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
             )
         }
 
-        // Score today including the session that's still running.
-        val withActive = if (active == null) data.sessions else data.sessions + WorkSession(
-            id = -1, start = active.start, end = now,
-            breakMillis = active.breakMillis(now), breakCount = active.breakCount,
-        )
         Spacer(Modifier.height(16.dp))
-        DayScoreCard(BalanceCalculator.dayScore(today, withActive, settings, zone, data.absences))
+        DayScoreCard(todayScore)
 
         val activeMin = (activeWorked / 60_000).toInt()
         if (settings.weeklyTargetMinutes > 0 || settings.monthlyTargetMinutes > 0) {
