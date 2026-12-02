@@ -1,0 +1,78 @@
+package com.wlb.balance.data
+
+import java.time.DayOfWeek
+import java.time.LocalDate
+
+/** A finished block of work. Times are epoch millis. */
+data class WorkSession(
+    val id: Long,
+    val start: Long,
+    val end: Long,
+    val breakMillis: Long,
+    val breakCount: Int,
+    val energy: Int? = null, // 1 (drained) .. 5 (great), asked when a session ends
+    /** True when the user typed the hours in instead of tracking them live. */
+    val manual: Boolean = false,
+    /** Manual entries: length of a paid break that was taken inside the shift (counted as work). */
+    val paidBreakMillis: Long = 0,
+    /** Manual entries: a break that was skipped, credited as extra work on top of the shift. */
+    val creditMillis: Long = 0,
+) {
+    val workedMillis: Long get() = (end - start - breakMillis + creditMillis).coerceAtLeast(0)
+}
+
+/** The session that is currently running, if any. */
+data class ActiveSession(
+    val start: Long,
+    val breakStart: Long? = null,
+    val breakMillis: Long = 0,
+    val breakCount: Int = 0,
+    /** When the user last started (or resumed) focused work — used for break reminders. */
+    val focusSince: Long = start,
+) {
+    val onBreak: Boolean get() = breakStart != null
+
+    fun workedMillis(now: Long): Long {
+        val currentBreak = breakStart?.let { now - it } ?: 0
+        return (now - start - breakMillis - currentBreak).coerceAtLeast(0)
+    }
+
+    fun breakMillis(now: Long): Long = breakMillis + (breakStart?.let { now - it } ?: 0)
+}
+
+data class Settings(
+    val dailyGoalMinutes: Int = 8 * 60,
+    val weeklyLimitMinutes: Int = 40 * 60,
+    /** Hours the user wants to reach in a calendar week / month. 0 = no target. */
+    val weeklyTargetMinutes: Int = 40 * 60,
+    val monthlyTargetMinutes: Int = 160 * 60,
+    /** Default break length for hours added by hand. Breaks are paid; a skipped one adds this much work. */
+    val manualBreakMinutes: Int = 60,
+    /** 0 = reminders off. */
+    val breakEveryMinutes: Int = 90,
+    /** Work after this hour (local time) counts as "late". */
+    val eveningCutoffHour: Int = 19,
+    val workDays: Set<DayOfWeek> = setOf(
+        DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY,
+    ),
+    val notificationsEnabled: Boolean = true,
+    /** First day of the week for weekly targets. */
+    val weekStart: DayOfWeek = DayOfWeek.SUNDAY,
+)
+
+enum class AbsenceType(val label: String) {
+    SICK("Sick day"),
+    VACATION("Vacation"),
+    HOLIDAY("Public holiday"),
+    OTHER("Day off"),
+}
+
+/** A day the user was away. On a work day it takes the daily goal off the week and month targets. */
+data class Absence(val date: LocalDate, val type: AbsenceType)
+
+data class AppData(
+    val sessions: List<WorkSession> = emptyList(),
+    val active: ActiveSession? = null,
+    val settings: Settings = Settings(),
+    val absences: List<Absence> = emptyList(),
+)
