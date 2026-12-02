@@ -17,7 +17,7 @@ Track your working time and see whether your work and life stay in balance.
 
 ## Install
 
-Copy `release/Balance-1.0.apk` to an Android 8.0+ phone and open it. You may need to allow "Install unknown apps". It is signed with a debug key, so use your own keystore before publishing to the Play Store.
+Copy `release/Balance-1.0.1.apk` to an Android 8.0+ phone and open it. You may need to allow "Install unknown apps". It is signed with a debug key, so use your own keystore before publishing to the Play Store.
 
 ## Build
 
@@ -31,7 +31,7 @@ Requires JDK 17–21 and the Android SDK (platform 35).
 
 ## CI/CD & Releases
 
-- **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): runs unit tests, Android lint, and builds debug + release APKs on every push and pull request to `main`, uploading reports and APKs as workflow artifacts.
+- **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): on every push and pull request to `main`, runs in parallel: unit tests + Android lint (security checks fail the build) + debug APK, the R8 release APK, a gitleaks secret scan, and Gradle wrapper validation. Uses the Gradle build and configuration cache. Dependabot keeps Gradle dependencies and Actions up to date.
 - **Release** ([`.github/workflows/release.yml`](.github/workflows/release.yml)): triggered by pushing a version tag (`git tag v1.0.0 && git push origin v1.0.0`) or manually via **Actions → Release → Run workflow**. Runs unit tests, builds a versioned APK (`Balance-<version>.apk`), SHA-256 checksum, and AAB (`Balance-<version>.aab`), and publishes a GitHub Release with auto-generated release notes.
 - **Release signing (optional)**: by default, release builds fall back to the debug key so APKs install directly. To sign releases with your own keystore, add these GitHub repository secrets:
   - `KEYSTORE_BASE64`: base64-encoded `.jks` / `.keystore` file (`base64 -w0 release.jks`)
