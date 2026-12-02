@@ -14,10 +14,10 @@ android {
         targetSdk = 35
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull()
             ?: System.getenv("VERSION_CODE")?.toIntOrNull()
-            ?: 1
+            ?: 10001
         versionName = (project.findProperty("versionName") as String?)?.takeIf { it.isNotBlank() }
             ?: System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() }
-            ?: "1.0"
+            ?: "1.0.1"
     }
 
     val keystorePath = (project.findProperty("keystorePath") as String?)
