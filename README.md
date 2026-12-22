@@ -6,18 +6,18 @@ Track your working time and see whether your work and life stay in balance.
 
 ## Features
 
-- **Today**: one-tap *Start work*, *Take a break*, *Resume* and *Stop*. A live ring shows hours worked against your daily goal and turns amber once you go over.
+- **Hours** (first screen): the week as a spreadsheet with *In*, *Out* and *Hours*, plus today's and the week's totals. Tap a time to change it; *Out* can be left blank and filled in later.
+- **Start / Stop**: a button on the side, with *15m / 30m / 1h ago* shortcuts if you forgot to start.
 - **Live notification**: shows a running timer with Break, Resume and Stop buttons, so you can track time without opening the app.
 - **Nudges**: reminds you to take a break after a set amount of focused time, and tells you when you reach your daily goal.
-- **Energy check-in**: when you stop, rate your energy from 1 to 5.
 - **Insights**: a balance score from 0 to 100 (Balanced, Watch out, Strained or Burnout risk), a 7-day hours chart, weekly total against your limit, late-evening work, days off you worked, and tips.
-- **History**: every session, with delete.
+- **History** (on Insights): every session, with edit and delete.
 - **Settings**: daily goal, weekly limit, break interval, the hour your evening starts, which days are work days, and notifications on or off.
 - All data stays on the device in a single JSON file. It needs no account and no internet connection.
 
 ## Install
 
-Copy `release/Balance-1.0.1.apk` to an Android 8.0+ phone and open it. You may need to allow "Install unknown apps". It is signed with a debug key, so use your own keystore before publishing to the Play Store.
+Copy `release/Balance-1.1.0.apk` to an Android 8.0+ phone and open it. It installs as **Balance Hours**, next to any older *Balance* app, so nothing has to be uninstalled first (old hours stay in the old app). You may need to allow "Install unknown apps". It is signed with a debug key, so use your own keystore before publishing to the Play Store.
 
 ## Build
 

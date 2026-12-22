@@ -124,7 +124,7 @@ fun SummaryScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifi
     // Pace: how far ahead/behind the even spread of this month's target across its work days.
     val offDates = data.absences.map { it.date }.toSet()
     val pace: Int? = current?.let { m ->
-        val firstTracked = data.sessions.minOf { BalanceCalculator.startDate(it.start, zone) }
+        val firstTracked = data.sessions.filter { it.end != null }.minOf { BalanceCalculator.startDate(it.start, zone) }
         val from = maxOf(today.withDayOfMonth(1), firstTracked)
         val end = today.withDayOfMonth(today.lengthOfMonth())
         val total = BalanceCalculator.workDaysBetween(from, end, s.workDays, offDates)

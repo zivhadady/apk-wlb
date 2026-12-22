@@ -186,4 +186,39 @@ class BalanceCalculatorTest {
         assertEquals(8 * 60, m.balance)
         assertEquals("Sick day", BalanceCalculator.dayScore(nov[3], worked, settings, zone, off).label)
     }
+
+    @Test fun sessionWithEmptyEndDoesNotCountUntilCompleted() {
+        val start = monday.atTime(9, 0).toInstant(zone).toEpochMilli()
+        val open = WorkSession(id = 1, start = start, end = null, manual = true, creditMillis = 60 * 60_000L)
+        assertEquals(0L, open.workedMillis)
+
+        val day = BalanceCalculator.dayStats(monday, listOf(open), settings, zone)
+        assertEquals(0, day.workedMinutes)
+        assertEquals(0, day.sessions)
+
+        val score = BalanceCalculator.dayScore(monday, listOf(open), settings, zone)
+        assertEquals(null, score.score)
+        assertEquals("Nothing logged", score.label)
+
+        assertTrue(BalanceCalculator.monthSummaries(monday.plusDays(2), listOf(open), settings, zone).isEmpty())
+
+        // Once an end time is edited in (17:00, skipped 1h break -> 9h), it counts normally.
+        val completed = open.copy(end = monday.atTime(17, 0).toInstant(zone).toEpochMilli())
+        assertEquals(9 * 60, BalanceCalculator.dayStats(monday, listOf(completed), settings, zone).workedMinutes)
+    }
+
+    @Test fun editedActiveSessionHonoursStartAndBreakCredit() {
+        val start = monday.atTime(8, 30).toInstant(zone).toEpochMilli()
+        val now = monday.atTime(12, 0).toInstant(zone).toEpochMilli()
+        val active = com.wlb.balance.data.ActiveSession(
+            start = start,
+            manual = true,
+            creditMillis = 60 * 60_000L,
+        )
+        // 3h 30m elapsed + 1h skipped break credit = 4h 30m
+        assertEquals(270L, active.workedMillis(now) / 60_000)
+
+        val editedEarlier = active.copy(start = monday.atTime(8, 0).toInstant(zone).toEpochMilli())
+        assertEquals(300L, editedEarlier.workedMillis(now) / 60_000)
+    }
 }

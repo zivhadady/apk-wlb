@@ -99,11 +99,12 @@ object BalanceCalculator {
         settings: Settings,
         zone: ZoneId,
     ): DayStats {
-        val todays = sessions.filter { startDate(it.start, zone) == date }
+        val todays = sessions.filter { it.end != null && startDate(it.start, zone) == date }
         val cutoff = date.atTime(settings.eveningCutoffHour, 0).atZone(zone).toInstant().toEpochMilli()
         val earlyMorningEnd = date.plusDays(1).atTime(6, 0).atZone(zone).toInstant().toEpochMilli()
         val late = todays.sumOf { s ->
-            val overlap = minOf(s.end, earlyMorningEnd) - maxOf(s.start, cutoff)
+            val end = s.end ?: return@sumOf 0L
+            val overlap = minOf(end, earlyMorningEnd) - maxOf(s.start, cutoff)
             overlap.coerceAtLeast(0).coerceAtMost(s.workedMillis)
         }
         return DayStats(
@@ -124,7 +125,7 @@ object BalanceCalculator {
     ): WeekSummary {
         val days = (6 downTo 0).map { dayStats(today.minusDays(it.toLong()), sessions, settings, zone) }
         val weekStart = days.first().date
-        val weekSessions = sessions.filter { !startDate(it.start, zone).isBefore(weekStart) }
+        val weekSessions = sessions.filter { it.end != null && !startDate(it.start, zone).isBefore(weekStart) }
 
         val total = days.sumOf { it.workedMinutes }
         val weeklyOver = (total - settings.weeklyLimitMinutes).coerceAtLeast(0)
@@ -158,7 +159,7 @@ object BalanceCalculator {
 
         val insights = buildList {
             if (total == 0) {
-                add("No work tracked in the last 7 days yet. Tap Start work on the Today tab to begin.")
+                add("No work tracked in the last 7 days yet. Tap Start on the Hours tab to begin.")
                 return@buildList
             }
             if (weeklyOver > 0) add("You're ${formatMinutes(weeklyOver)} over your weekly limit. Plan a lighter day soon.")
@@ -209,7 +210,7 @@ object BalanceCalculator {
         zone: ZoneId,
         absences: List<Absence> = emptyList(),
     ): DayScore {
-        val day = sessions.filter { startDate(it.start, zone) == date }
+        val day = sessions.filter { it.end != null && startDate(it.start, zone) == date }
         val stats = dayStats(date, sessions, settings, zone)
         val worked = stats.workedMinutes
         val absence = absences.firstOrNull { it.date == date }
@@ -269,8 +270,9 @@ object BalanceCalculator {
         zone: ZoneId,
         absences: List<Absence> = emptyList(),
     ): List<MonthSummary> {
-        if (sessions.isEmpty() || settings.monthlyTargetMinutes <= 0) return emptyList()
-        val firstDay = sessions.minOf { startDate(it.start, zone) }
+        val completed = sessions.filter { it.end != null }
+        if (completed.isEmpty() || settings.monthlyTargetMinutes <= 0) return emptyList()
+        val firstDay = completed.minOf { startDate(it.start, zone) }
         val current = YearMonth.from(today)
         var month = YearMonth.from(firstDay)
         var carry = 0
@@ -278,7 +280,7 @@ object BalanceCalculator {
         while (!month.isAfter(current)) {
             val start = month.atDay(1)
             val end = month.atEndOfMonth()
-            val worked = minutesBetween(start, end, sessions, zone)
+            val worked = minutesBetween(start, end, completed, zone)
             // Prorate the first month from the day tracking began.
             val first = month == YearMonth.from(firstDay)
             val base = if (first) {
