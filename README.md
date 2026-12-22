@@ -6,13 +6,14 @@ Track your working time and see whether your work and life stay in balance.
 
 ## Features
 
-- **Hours** (first screen): the week as a spreadsheet with *In*, *Out* and *Hours*, plus today's and the week's totals. Tap a time to change it; *Out* can be left blank and filled in later.
-- **Start / Stop**: a button on the side, with *15m / 30m / 1h ago* shortcuts if you forgot to start.
+- **Hours** (first screen): a full-month spreadsheet with *Day*, *In*, *Out*, *Break*, and *Hours*, distinct colors for non-work days, and today's + the month's totals against your auto-calculated monthly target (*work days × daily hours*). Tap *In*/*Out* to edit times (*Out* can be left blank), or *Break*/*Hours* to edit breaks or delete.
+- **Start / Stop**: floating action button with live elapsed clock and quick break controls.
+- **English and Hebrew**, with a right-to-left layout in Hebrew. Follows the phone language; on Android 13+ it can also be chosen under Settings.
 - **Live notification**: shows a running timer with Break, Resume and Stop buttons, so you can track time without opening the app.
 - **Nudges**: reminds you to take a break after a set amount of focused time, and tells you when you reach your daily goal.
-- **Insights**: a balance score from 0 to 100 (Balanced, Watch out, Strained or Burnout risk), a 7-day hours chart, weekly total against your limit, late-evening work, days off you worked, and tips.
-- **History** (on Insights): every session, with edit and delete.
-- **Settings**: daily goal, weekly limit, break interval, the hour your evening starts, which days are work days, and notifications on or off.
+- **Insights**: monthly balance score (0–100), full-month daily hours chart (work days, non-work days, overtime), total break time, average per active day, and concise tips.
+- **Summary**: compact monthly progress card, days off (sick, vacation, holiday), and 1-line past-month history.
+- **Settings**: hours per work day, work days (automatically calculates weekly & monthly targets), default break length, break reminder interval, and notifications.
 - All data stays on the device in a single JSON file. It needs no account and no internet connection.
 
 ## Install

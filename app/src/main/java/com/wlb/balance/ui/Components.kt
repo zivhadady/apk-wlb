@@ -1,12 +1,6 @@
 package com.wlb.balance.ui
 
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.Canvas
-import com.wlb.balance.data.DayScore
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +12,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -32,13 +25,10 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.wlb.balance.data.BalanceCalculator
 import com.wlb.balance.data.BalanceLevel
-import com.wlb.balance.data.BalanceCalculator.formatMinutes
 import com.wlb.balance.data.DayStats
-import java.time.format.TextStyle
 
 fun levelColor(level: BalanceLevel): Color = when (level) {
     BalanceLevel.BALANCED -> GoodColor
@@ -57,7 +47,7 @@ fun ProgressRing(
     val over = BadColor
     Box(modifier, contentAlignment = Alignment.Center) {
         Canvas(Modifier.fillMaxSize()) {
-            val stroke = 18.dp.toPx()
+            val stroke = 16.dp.toPx()
             val inset = stroke / 2
             val arcSize = Size(size.width - stroke, size.height - stroke)
             val topLeft = Offset(inset, inset)
@@ -90,248 +80,66 @@ fun StatCard(label: String, value: String, modifier: Modifier = Modifier, valueC
     }
 }
 
-/** Seven bars, one per day, with a dashed line at the daily goal. */
+/** One bar per day of the month, with distinct colors for work days, non-work days, and overtime. */
 @Composable
-fun WeekBars(days: List<DayStats>, goalMinutes: Int, modifier: Modifier = Modifier) {
-    val normal = MaterialTheme.colorScheme.primary
-    val off = MaterialTheme.colorScheme.secondary.copy(alpha = 0.5f)
+fun MonthBars(days: List<DayStats>, goalMinutes: Int, modifier: Modifier = Modifier) {
+    if (days.isEmpty()) return
+    val workColor = MaterialTheme.colorScheme.primary
+    val offColor = offDayBarColor()
+    val offTrack = offDayBackground()
     val goalColor = MaterialTheme.colorScheme.onSurfaceVariant
     val maxMinutes = maxOf(goalMinutes * 1.3f, (days.maxOfOrNull { it.workedMinutes } ?: 0).toFloat(), 60f)
+
     Column(modifier) {
-        Canvas(Modifier.fillMaxWidth().height(150.dp)) {
+        Canvas(Modifier.fillMaxWidth().height(140.dp)) {
             val slot = size.width / days.size
-            val barW = slot * 0.55f
+            val barW = (slot * 0.68f).coerceAtLeast(3.dp.toPx())
             days.forEachIndexed { i, d ->
-                val h = size.height * (d.workedMinutes / maxMinutes)
-                val color = when {
-                    d.workedMinutes > goalMinutes + 60 -> BadColor
-                    !d.isWorkDay -> off
-                    else -> normal
+                val column = if (layoutDirection == LayoutDirection.Rtl) days.size - 1 - i else i
+                val x = column * slot + (slot - barW) / 2
+                // Subtle distinct tint column on non-work days so weekends are obvious even with 0 hours
+                if (!d.isWorkDay) {
+                    drawRoundRect(
+                        color = offTrack,
+                        topLeft = Offset(column * slot + 1.dp.toPx(), 0f),
+                        size = Size((slot - 2.dp.toPx()).coerceAtLeast(1f), size.height),
+                        cornerRadius = CornerRadius(3.dp.toPx()),
+                    )
                 }
                 if (d.workedMinutes > 0) {
+                    val h = size.height * (d.workedMinutes / maxMinutes)
+                    val color = when {
+                        d.workedMinutes > goalMinutes + 60 -> BadColor
+                        !d.isWorkDay -> offColor
+                        else -> workColor
+                    }
                     drawRoundRect(
-                        color,
-                        topLeft = Offset(i * slot + (slot - barW) / 2, size.height - h),
+                        color = color,
+                        topLeft = Offset(x, size.height - h),
                         size = Size(barW, h),
-                        cornerRadius = CornerRadius(6.dp.toPx()),
+                        cornerRadius = CornerRadius(3.dp.toPx()),
                     )
                 }
             }
-            val goalY = size.height * (1 - goalMinutes / maxMinutes)
-            drawLine(
-                goalColor, Offset(0f, goalY), Offset(size.width, goalY), strokeWidth = 1.5.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
-            )
+            if (goalMinutes > 0) {
+                val goalY = size.height * (1 - goalMinutes / maxMinutes)
+                drawLine(
+                    goalColor, Offset(0f, goalY), Offset(size.width, goalY), strokeWidth = 1.5.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 8f)),
+                )
+            }
         }
-        Spacer(Modifier.height(6.dp))
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
-            days.forEach { d ->
+        Spacer(Modifier.height(4.dp))
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            listOf(1, 8, 15, 22, days.size).distinct().forEach { dayNum ->
                 Text(
-                    d.date.dayOfWeek.getDisplayName(TextStyle.SHORT, LocalConfiguration.current.locales[0]).take(3),
+                    "$dayNum",
                     style = MaterialTheme.typography.labelSmall,
-                    textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
     }
-}
-
-/** Progress toward the weekly and monthly hour targets. Rows with a 0 target are hidden. */
-@Composable
-fun TargetsCard(
-    weekMinutes: Int,
-    weekTarget: Int,
-    monthMinutes: Int,
-    monthTarget: Int,
-    modifier: Modifier = Modifier,
-    weekWorkDaysLeft: Int = 0,
-    monthWorkDaysLeft: Int = 0,
-    monthNote: String? = null,
-) {
-    if (weekTarget <= 0 && monthTarget <= 0) return
-    Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Targets", style = MaterialTheme.typography.titleMedium)
-            if (weekTarget > 0) TargetRow("This week", weekMinutes, weekTarget, weekWorkDaysLeft, "You've done your hours. Take the rest of the week off.")
-            if (monthTarget > 0) {
-                TargetRow("This month", monthMinutes, monthTarget, monthWorkDaysLeft, "You've done your hours. Ease off for the rest of the month.")
-                monthNote?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TargetRow(label: String, minutes: Int, target: Int, workDaysLeft: Int, restHint: String) {
-    val progress = minutes.toFloat() / target
-    val left = target - minutes
-    val over = left < 0
-    val reached = left == 0
-    val accent = when {
-        over -> WatchColor
-        reached -> GoodColor
-        else -> MaterialTheme.colorScheme.primary
-    }
-    Column {
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
-            Text(
-                when {
-                    over -> "+${formatMinutes(-left)} over target"
-                    reached -> "Target reached"
-                    else -> "${formatMinutes(left)} left"
-                },
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = accent,
-            )
-        }
-        Spacer(Modifier.height(6.dp))
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(8.dp),
-            color = accent,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            strokeCap = StrokeCap.Round,
-            gapSize = 0.dp,
-            drawStopIndicator = {},
-        )
-        Spacer(Modifier.height(4.dp))
-        Text(
-            "${formatMinutes(minutes)} of ${formatMinutes(target)} done · ${(progress * 100).toInt()}%",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        when {
-            over || reached -> Text(
-                restHint,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (over) WatchColor else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            workDaysLeft > 0 -> Text(
-                "≈ ${formatMinutes((left + workDaysLeft - 1) / workDaysLeft)} a day over $workDaysLeft work day" +
-                    (if (workDaysLeft == 1) "" else "s") + " left",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-    }
-}
-
-fun scoreColor(d: DayScore): Color = when {
-    d.score == null -> Color.Gray
-    d.overworkPenalty >= 15 -> BadColor
-    d.score >= 70 -> GoodColor
-    d.score >= 50 -> WatchColor
-    else -> BadColor
-}
-
-/** Today's score with a breakdown of where the points came from. */
-@Composable
-fun DayScoreCard(d: DayScore, modifier: Modifier = Modifier) {
-    val c = scoreColor(d)
-    Card(modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = c.copy(alpha = 0.12f))) {
-        Column(Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                ProgressRing((d.score ?: 0) / 100f, c, Modifier.size(72.dp)) {
-                    Text(d.score?.toString() ?: "–", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                }
-                Spacer(Modifier.width(16.dp))
-                Column {
-                    Text("Today's score", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(d.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = c)
-                }
-            }
-            if (d.score != null) {
-                Spacer(Modifier.height(12.dp))
-                ScorePart("Hours toward goal", d.hoursPoints, DayScore.HOURS_MAX)
-                ScorePart("Breaks", d.breakPoints, DayScore.BREAKS_MAX)
-                ScorePart("Energy", d.energyPoints, DayScore.ENERGY_MAX)
-                ScorePart("Evening free", d.eveningPoints, DayScore.EVENING_MAX)
-                if (d.overworkPenalty > 0) {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                        Text("Overwork", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = BadColor)
-                        Text("−${d.overworkPenalty}", style = MaterialTheme.typography.bodySmall, color = BadColor, fontWeight = FontWeight.SemiBold)
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ScorePart(label: String, points: Int, max: Int) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
-        LinearProgressIndicator(
-            progress = { points.toFloat() / max },
-            modifier = Modifier.width(80.dp).height(6.dp),
-            color = MaterialTheme.colorScheme.primary,
-            trackColor = MaterialTheme.colorScheme.surfaceVariant,
-            strokeCap = StrokeCap.Round,
-            gapSize = 0.dp,
-            drawStopIndicator = {},
-        )
-        Text("$points/$max", Modifier.width(48.dp), style = MaterialTheme.typography.bodySmall, textAlign = TextAlign.End)
-    }
-}
-
-/** One line per day: date, hours, score and label. */
-@Composable
-fun DailyScoresCard(days: List<DayScore>, modifier: Modifier = Modifier) {
-    Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp)) {
-            Text("Daily scores", style = MaterialTheme.typography.titleMedium)
-            Text(
-                "Goal hours, breaks, energy and free evenings. Overwork costs points.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Spacer(Modifier.height(8.dp))
-            days.forEach { d ->
-                val c = scoreColor(d)
-                Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(d.date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")))
-                        Row {
-                            Text(
-                                if (d.workedMinutes > 0) formatMinutes(d.workedMinutes) + " worked" else "—",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (d.workedMinutes > 0 || d.overUnderMinutes != 0) {
-                                Text(
-                                    " · " + BalanceCalculator.formatOverUnder(d.overUnderMinutes),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = overUnderColor(d.overUnderMinutes),
-                                )
-                            }
-                        }
-                    }
-                    Text(d.label, style = MaterialTheme.typography.bodySmall, color = c)
-                    Spacer(Modifier.width(10.dp))
-                    Box(
-                        Modifier.size(40.dp).background(c.copy(alpha = 0.18f), CircleShape),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(d.score?.toString() ?: "–", fontWeight = FontWeight.Bold, color = c)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Over the goal in the good color, under it in amber, on the goal neutral. */
-@Composable
-fun overUnderColor(minutes: Int): Color = when {
-    minutes > 0 -> GoodColor
-    minutes < 0 -> WatchColor
-    else -> MaterialTheme.colorScheme.onSurfaceVariant
 }
 
 fun formatClock(millis: Long): String {

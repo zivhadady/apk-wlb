@@ -1,5 +1,9 @@
 package com.wlb.balance.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.wlb.balance.data.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -57,8 +61,8 @@ import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-private val dateFmt = DateTimeFormatter.ofPattern("EEE, d MMM yyyy")
-private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
+private val dateFmt get() = DateTimeFormatter.ofPattern("EEE, d MMM yyyy")
+private val timeFmt get() = DateTimeFormatter.ofPattern("HH:mm")
 
 data class SessionFormResult(
     val start: Long,
@@ -86,8 +90,8 @@ fun EditSessionDialog(
         (session.breakMillis / 60_000).toInt()
     }
     SessionDialog(
-        title = "Edit time",
-        confirmLabel = "Save",
+        title = tr("Edit time", "עריכת שעות"),
+        confirmLabel = tr("Save", "שמירה"),
         initialStart = session.start,
         initialEnd = session.end,
         isManual = session.manual,
@@ -118,8 +122,8 @@ fun EditActiveSessionDialog(
         (active.breakMillis(now) / 60_000).toInt()
     }
     SessionDialog(
-        title = "Edit running session",
-        confirmLabel = "Save",
+        title = tr("Edit running session", "עריכת משמרת פעילה"),
+        confirmLabel = tr("Save", "שמירה"),
         initialStart = active.start,
         initialEnd = null,
         isManual = active.manual,
@@ -195,7 +199,7 @@ fun SessionDialog(
     val effectiveRunTimer = endTime == null && canRunTimer && runTimerPref
 
     val error = when {
-        endMillis == null && startMillis > freshNow -> "The start time is in the future."
+        endMillis == null && startMillis > freshNow -> tr("The start time is in the future.", "שעת הכניסה עדיין לא הגיעה.")
         else -> null
     }
 
@@ -216,20 +220,20 @@ fun SessionDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                LabeledButton("Day", date.format(dateFmt)) { pickDate = true }
-                LabeledButton("Start", startTime.format(timeFmt)) { editing = TimeField.START }
+                LabeledButton(tr("Day", "יום"), date.format(dateFmt)) { pickDate = true }
+                LabeledButton(tr("Start", "כניסה"), startTime.format(timeFmt)) { editing = TimeField.START }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text("End", modifier = Modifier.weight(1f))
+                    Text(tr("End", "יציאה"), modifier = Modifier.weight(1f))
                     if (endTime != null) {
                         OutlinedButton(onClick = { editing = TimeField.END }) {
-                            Text(endTime!!.format(timeFmt) + if (overnight) " (+1 day)" else "")
+                            Text(endTime!!.format(timeFmt) + if (overnight) tr(" (+1 day)", " (למחרת)") else "")
                         }
                         IconButton(onClick = { endTime = null }) {
-                            Icon(Icons.Filled.Close, contentDescription = "Leave end time empty")
+                            Icon(Icons.Filled.Close, contentDescription = tr("Leave end time empty", "להשאיר שעת יציאה ריקה"))
                         }
                     } else {
                         OutlinedButton(onClick = { editing = TimeField.END }) {
-                            Text("Empty · set end")
+                            Text(tr("Empty · set end", "ריק · הוספת יציאה"))
                         }
                     }
                 }
@@ -242,10 +246,10 @@ fun SessionDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Keep timer running")
+                            Text(tr("Keep timer running", "להשאיר את השעון רץ"))
                             Text(
-                                if (runTimerPref) "Counts live from ${startTime.format(timeFmt)} until you stop"
-                                else "Save with end time empty to fill in later",
+                                if (runTimerPref) tr("Counts live from ${startTime.format(timeFmt)} until you stop", "סופר מ-${startTime.format(timeFmt)} עד לסיום")
+                                else tr("Save with end time empty to fill in later", "שמירה ללא יציאה, להשלמה בהמשך"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -262,12 +266,12 @@ fun SessionDialog(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("Took my break")
+                            Text(tr("Took my break", "יצאתי להפסקה"))
                             Text(
                                 when {
-                                    breakMin == 0 -> "No break"
-                                    tookBreak -> "Paid break, counts as work"
-                                    else -> "Skipped, +${formatMinutes(breakMin)} added to work"
+                                    breakMin == 0 -> tr("No break", "ללא הפסקה")
+                                    tookBreak -> tr("Paid break, counts as work", "הפסקה בתשלום, נחשבת כעבודה")
+                                    else -> tr("Skipped, +${formatMinutes(breakMin)} added to work", "ויתרתי, ${formatMinutes(breakMin)} נוספו לעבודה")
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -278,7 +282,7 @@ fun SessionDialog(
                 }
 
                 Stepper(
-                    label = if (isManual) "Break length" else "Break time",
+                    label = if (isManual) tr("Break length", "אורך הפסקה") else tr("Break time", "זמן הפסקה"),
                     value = formatMinutes(breakMin),
                     onMinus = { breakMin = (breakMin - stepSize).coerceAtLeast(0) },
                     onPlus = { breakMin = (breakMin + stepSize).coerceAtMost(4 * 60) },
@@ -287,7 +291,7 @@ fun SessionDialog(
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
                         if (endTime != null) {
-                            Text("Worked", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(tr("Worked", "שעות עבודה"), color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text(
                                 if (error == null) formatMinutes(workedMin) else "—",
                                 style = MaterialTheme.typography.headlineSmall,
@@ -296,13 +300,14 @@ fun SessionDialog(
                             )
                             val detail = when {
                                 error != null -> error
-                                isManual -> formatMinutes(spanMin) + " shift" + when {
-                                    breakMin == 0 -> " · no break"
-                                    tookBreak -> " incl. ${formatMinutes(breakMin)} paid break"
-                                    else -> " + ${formatMinutes(breakMin)} skipped break"
+                                isManual -> formatMinutes(spanMin) + tr(" shift", " משמרת") + when {
+                                    breakMin == 0 -> tr(" · no break", " · ללא הפסקה")
+                                    tookBreak -> tr(" incl. ${formatMinutes(breakMin)} paid break", " כולל ${formatMinutes(breakMin)} הפסקה בתשלום")
+                                    else -> tr(" + ${formatMinutes(breakMin)} skipped break", " ועוד ${formatMinutes(breakMin)} הפסקה שלא נוצלה")
                                 }
-                                else -> formatMinutes(spanMin) + " span" +
-                                    if (breakMin > 0) " − ${formatMinutes(breakMin)} break" else " · no break"
+                                else -> formatMinutes(spanMin) + tr(" span", " בסך הכול") +
+                                    if (breakMin > 0) tr(" − ${formatMinutes(breakMin)} break", " פחות ${formatMinutes(breakMin)} הפסקה")
+                                    else tr(" · no break", " · ללא הפסקה")
                             }
                             Text(
                                 detail,
@@ -316,14 +321,14 @@ fun SessionDialog(
                                     (if (isManual && !tookBreak) breakMin * 60_000L else 0L)
                                 ).coerceAtLeast(0L)
                             Text(
-                                if (effectiveRunTimer) "Running" else "End time empty",
+                                if (effectiveRunTimer) tr("Running", "פעיל") else tr("End time empty", "חסרה שעת יציאה"),
                                 color = MaterialTheme.colorScheme.onPrimaryContainer,
                             )
                             Text(
                                 when {
                                     error != null -> "—"
-                                    effectiveRunTimer -> "${formatMinutes((soFarMillis / 60_000).toInt())} so far"
-                                    else -> "Open"
+                                    effectiveRunTimer -> formatMinutes((soFarMillis / 60_000).toInt()) + tr(" so far", " עד כה")
+                                    else -> tr("Open", "פתוח")
                                 },
                                 style = MaterialTheme.typography.headlineSmall,
                                 fontWeight = FontWeight.SemiBold,
@@ -332,8 +337,8 @@ fun SessionDialog(
                             Text(
                                 when {
                                     error != null -> error
-                                    effectiveRunTimer -> "Started ${startTime.format(timeFmt)} · timer stays active"
-                                    else -> "Started ${startTime.format(timeFmt)} · edit later to set end time"
+                                    effectiveRunTimer -> tr("Started ${startTime.format(timeFmt)} · timer stays active", "כניסה ${startTime.format(timeFmt)} · השעון ממשיך")
+                                    else -> tr("Started ${startTime.format(timeFmt)} · edit later to set end time", "כניסה ${startTime.format(timeFmt)} · אפשר להשלים יציאה בהמשך")
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = if (error != null) BadColor else MaterialTheme.colorScheme.onPrimaryContainer,
@@ -349,7 +354,7 @@ fun SessionDialog(
                     ) {
                         Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text(if (isEditingActive) "Discard running session" else "Delete session")
+                        Text(if (isEditingActive) tr("Discard running session", "ביטול המשמרת הפעילה") else tr("Delete session", "מחיקת משמרת"))
                     }
                 }
             }
@@ -371,7 +376,7 @@ fun SessionDialog(
                 },
             ) { Text(confirmLabel) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "ביטול")) } },
     )
 
     if (pickDate) {
@@ -393,9 +398,9 @@ fun SessionDialog(
                         runTimerPref = isEditingActive || picked == today
                     }
                     pickDate = false
-                }) { Text("OK") }
+                }) { Text(tr("OK", "אישור")) }
             },
-            dismissButton = { TextButton(onClick = { pickDate = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { pickDate = false }) { Text(tr("Cancel", "ביטול")) } },
         ) { DatePicker(state) }
     }
 
@@ -405,21 +410,21 @@ fun SessionDialog(
         val state = rememberTimePickerState(initial.hour, initial.minute, is24Hour = true)
         AlertDialog(
             onDismissRequest = { editing = null },
-            title = { Text(if (field == TimeField.START) "Start" else "End") },
-            text = { TimePicker(state) },
+            title = { Text(if (field == TimeField.START) tr("Start", "כניסה") else tr("End", "יציאה")) },
+            text = { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { TimePicker(state) } },
             confirmButton = {
                 TextButton(onClick = {
                     val t = LocalTime.of(state.hour, state.minute)
                     if (field == TimeField.START) startTime = t else endTime = t
                     editing = null
-                }) { Text("OK") }
+                }) { Text(tr("OK", "אישור")) }
             },
             dismissButton = {
                 Row {
                     if (field == TimeField.END && endTime != null) {
-                        TextButton(onClick = { endTime = null; editing = null }) { Text("Leave empty") }
+                        TextButton(onClick = { endTime = null; editing = null }) { Text(tr("Leave empty", "להשאיר ריק")) }
                     }
-                    TextButton(onClick = { editing = null }) { Text("Cancel") }
+                    TextButton(onClick = { editing = null }) { Text(tr("Cancel", "ביטול")) }
                 }
             },
         )
@@ -440,7 +445,7 @@ private fun LabeledButton(label: String, value: String, onClick: () -> Unit) {
 private fun Stepper(label: String, value: String, onMinus: () -> Unit, onPlus: () -> Unit) {
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Text(label, modifier = Modifier.weight(1f))
-        FilledTonalIconButton(onClick = onMinus) { Icon(Icons.Filled.Remove, contentDescription = "Less $label") }
+        FilledTonalIconButton(onClick = onMinus) { Icon(Icons.Filled.Remove, contentDescription = tr("Less $label", "פחות $label")) }
         Text(
             value,
             modifier = Modifier.width(64.dp),
@@ -448,6 +453,6 @@ private fun Stepper(label: String, value: String, onMinus: () -> Unit, onPlus: (
             fontWeight = FontWeight.SemiBold,
             textAlign = androidx.compose.ui.text.style.TextAlign.Center,
         )
-        FilledTonalIconButton(onClick = onPlus) { Icon(Icons.Filled.Add, contentDescription = "More $label") }
+        FilledTonalIconButton(onClick = onPlus) { Icon(Icons.Filled.Add, contentDescription = tr("More $label", "יותר $label")) }
     }
 }

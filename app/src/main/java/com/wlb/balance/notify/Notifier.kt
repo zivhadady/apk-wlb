@@ -1,5 +1,6 @@
 package com.wlb.balance.notify
 
+import com.wlb.balance.data.tr
 import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
@@ -37,12 +38,12 @@ object Notifier {
     fun createChannels(context: Context) {
         val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_STATUS, "Work timer", NotificationManager.IMPORTANCE_LOW)
-                .apply { description = "Shows the running work timer" }
+            NotificationChannel(CHANNEL_STATUS, tr("Work timer", "שעון עבודה"), NotificationManager.IMPORTANCE_LOW)
+                .apply { description = tr("Shows the running work timer", "מציג את שעון העבודה הפעיל") }
         )
         nm.createNotificationChannel(
-            NotificationChannel(CHANNEL_NUDGE, "Balance reminders", NotificationManager.IMPORTANCE_DEFAULT)
-                .apply { description = "Break reminders and end-of-day nudges" }
+            NotificationChannel(CHANNEL_NUDGE, tr("Balance reminders", "תזכורות"), NotificationManager.IMPORTANCE_DEFAULT)
+                .apply { description = tr("Break reminders and end-of-day nudges", "תזכורות להפסקה ולסיום יום") }
         )
     }
 
@@ -69,19 +70,19 @@ object Notifier {
             .setContentIntent(openApp(context))
             .setCategory(NotificationCompat.CATEGORY_STOPWATCH)
         if (active.onBreak) {
-            builder.setContentTitle("On a break")
-                .setContentText("Worked ${BalanceCalculator.formatMinutes((active.workedMillis(now) / 60_000).toInt())} so far")
+            builder.setContentTitle(tr("On a break", "בהפסקה"))
+                .setContentText(tr("Worked ", "עבדתם ") + BalanceCalculator.formatMinutes((active.workedMillis(now) / 60_000).toInt()) + tr(" so far", " עד כה"))
                 .setUsesChronometer(true)
                 .setWhen(active.breakStart!!)
-                .addAction(0, "Resume", action(context, ACTION_RESUME))
-                .addAction(0, "Stop", action(context, ACTION_STOP))
+                .addAction(0, tr("Resume", "חזרה לעבודה"), action(context, ACTION_RESUME))
+                .addAction(0, tr("Stop", "סיום"), action(context, ACTION_STOP))
         } else {
-            builder.setContentTitle("Working")
-                .setContentText("Tap to open your balance dashboard")
+            builder.setContentTitle(tr("Working", "בעבודה"))
+                .setContentText(tr("Tap to open your balance dashboard", "לחצו לפתיחת האפליקציה"))
                 .setUsesChronometer(true)
                 .setWhen(now - active.workedMillis(now))
-                .addAction(0, "Take a break", action(context, ACTION_BREAK))
-                .addAction(0, "Stop", action(context, ACTION_STOP))
+                .addAction(0, tr("Take a break", "יציאה להפסקה"), action(context, ACTION_BREAK))
+                .addAction(0, tr("Stop", "סיום"), action(context, ACTION_STOP))
             scheduleAlarms(context)
         }
         try {
@@ -99,7 +100,7 @@ object Notifier {
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setAutoCancel(true)
             .setContentIntent(openApp(context))
-            .addAction(0, "Take a break", action(context, ACTION_BREAK))
+            .addAction(0, tr("Take a break", "יציאה להפסקה"), action(context, ACTION_BREAK))
             .build()
         try {
             NotificationManagerCompat.from(context).notify(ID_NUDGE, n)
@@ -163,14 +164,14 @@ class ActionReceiver : BroadcastReceiver() {
             Notifier.ACTION_BREAK_REMINDER -> if (active != null && !active.onBreak) {
                 val mins = ((System.currentTimeMillis() - active.focusSince) / 60_000).toInt()
                 Notifier.nudge(
-                    context, "Time for a break",
-                    "You've been focused for ${BalanceCalculator.formatMinutes(mins)}. Stand up, stretch, drink some water.",
+                    context, tr("Time for a break", "זמן להפסקה"),
+                    tr("You've been focused for ${BalanceCalculator.formatMinutes(mins)}. Stand up, stretch, drink some water.", "אתם עובדים ברצף ${BalanceCalculator.formatMinutes(mins)}. כדאי לקום, להתמתח ולשתות מים."),
                 )
             }
             Notifier.ACTION_GOAL_REACHED -> if (active != null) {
                 Notifier.nudge(
-                    context, "Daily goal reached",
-                    "You've hit your ${BalanceCalculator.formatMinutes(data.settings.dailyGoalMinutes)} goal for today. Time to wrap up and switch off.",
+                    context, tr("Daily goal reached", "הגעתם ליעד היומי"),
+                    tr("You've hit your ${BalanceCalculator.formatMinutes(data.settings.dailyGoalMinutes)} goal for today. Time to wrap up and switch off.", "השלמתם את היעד היומי של ${BalanceCalculator.formatMinutes(data.settings.dailyGoalMinutes)}. אפשר לסיים ולהתנתק."),
                 )
             }
         }
