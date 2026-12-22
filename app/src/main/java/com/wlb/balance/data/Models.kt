@@ -63,11 +63,13 @@ data class Settings(
     val weekStart: DayOfWeek = DayOfWeek.SUNDAY,
 )
 
-enum class AbsenceType(val label: String) {
-    SICK("Sick day"),
-    VACATION("Vacation"),
-    HOLIDAY("Public holiday"),
-    OTHER("Day off"),
+enum class AbsenceType(private val en: String, private val he: String) {
+    SICK("Sick day", "מחלה"),
+    VACATION("Vacation", "חופשה"),
+    HOLIDAY("Public holiday", "חג"),
+    OTHER("Day off", "יום חופש");
+
+    val label: String get() = tr(en, he)
 }
 
 /** A day the user was away. On a work day it takes the daily goal off the week and month targets. */

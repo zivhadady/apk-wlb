@@ -65,11 +65,13 @@ data class MonthSummary(
 
 data class PeriodTotals(val weekMinutes: Int, val monthMinutes: Int)
 
-enum class BalanceLevel(val label: String) {
-    BALANCED("Balanced"),
-    WATCH("Watch out"),
-    STRAINED("Strained"),
-    BURNOUT("Burnout risk"),
+enum class BalanceLevel(private val en: String, private val he: String) {
+    BALANCED("Balanced", "מאוזן"),
+    WATCH("Watch out", "שימו לב"),
+    STRAINED("Strained", "עמוס"),
+    BURNOUT("Burnout risk", "סכנת שחיקה");
+
+    val label: String get() = tr(en, he)
 }
 
 data class WeekSummary(
@@ -159,17 +161,17 @@ object BalanceCalculator {
 
         val insights = buildList {
             if (total == 0) {
-                add("No work tracked in the last 7 days yet. Tap Start on the Hours tab to begin.")
+                add(tr("No work tracked in the last 7 days yet. Tap Start on the Hours tab to begin.", "עדיין לא נרשמה עבודה ב-7 הימים האחרונים. לחצו על התחלה במסך השעות."))
                 return@buildList
             }
-            if (weeklyOver > 0) add("You're ${formatMinutes(weeklyOver)} over your weekly limit. Plan a lighter day soon.")
-            else add("${formatMinutes(settings.weeklyLimitMinutes - total)} left before your weekly limit.")
-            if (longDays > 0) add("$longDays day(s) ran more than an hour past your daily goal.")
-            if (late >= 60) add("${formatMinutes(late)} of work happened after ${settings.eveningCutoffHour}:00. Protect your evenings.")
-            if (offDaysWorked > 0) add("You worked on $offDaysWorked day(s) off. Rest days help you recover.")
-            if (lowBreaks) add("Long sessions with few breaks. Short breaks every ${settings.breakEveryMinutes.takeIf { it > 0 } ?: 90} min keep focus up.")
-            if (avgEnergy != null && avgEnergy <= 2.0) add("Your energy ratings are low this week. Consider slowing down.")
-            if (score >= 80 && dailyOver == 0) add("Great rhythm — you're staying within your goals.")
+            if (weeklyOver > 0) add(tr("You're ${formatMinutes(weeklyOver)} over your weekly limit. Plan a lighter day soon.", "עברתם את המגבלה השבועית ב-${formatMinutes(weeklyOver)}. כדאי לתכנן יום קל."))
+            else add(tr("${formatMinutes(settings.weeklyLimitMinutes - total)} left before your weekly limit.", "נשארו ${formatMinutes(settings.weeklyLimitMinutes - total)} עד המגבלה השבועית."))
+            if (longDays > 0) add(tr("$longDays day(s) ran more than an hour past your daily goal.", "ימים שחרגו ביותר משעה מהיעד היומי: $longDays."))
+            if (late >= 60) add(tr("${formatMinutes(late)} of work happened after ${settings.eveningCutoffHour}:00. Protect your evenings.", "${formatMinutes(late)} של עבודה אחרי ${settings.eveningCutoffHour}:00. שמרו על הערבים."))
+            if (offDaysWorked > 0) add(tr("You worked on $offDaysWorked day(s) off. Rest days help you recover.", "ימי מנוחה שעבדתם בהם: $offDaysWorked. מנוחה עוזרת להתאושש."))
+            if (lowBreaks) add(tr("Long sessions with few breaks. Short breaks every ${settings.breakEveryMinutes.takeIf { it > 0 } ?: 90} min keep focus up.", "משמרות ארוכות עם מעט הפסקות. הפסקה קצרה כל ${settings.breakEveryMinutes.takeIf { it > 0 } ?: 90} דקות שומרת על ריכוז."))
+            if (avgEnergy != null && avgEnergy <= 2.0) add(tr("Your energy ratings are low this week. Consider slowing down.", "רמת האנרגיה נמוכה השבוע. כדאי להאט."))
+            if (score >= 80 && dailyOver == 0) add(tr("Great rhythm — you're staying within your goals.", "קצב מצוין — אתם עומדים ביעדים."))
         }
 
         return WeekSummary(days, total, weeklyOver, late, offDaysWorked, avgEnergy, score, level, insights)
@@ -219,7 +221,7 @@ object BalanceCalculator {
             return DayScore(date, worked, null, absence.type.label, 0, 0, 0, 0, 0, overUnder)
         }
         if (worked == 0) {
-            return DayScore(date, 0, null, if (stats.isWorkDay) "Nothing logged" else "Rest day", 0, 0, 0, 0, 0, overUnder)
+            return DayScore(date, 0, null, if (stats.isWorkDay) tr("Nothing logged", "לא נרשם") else tr("Rest day", "יום מנוחה"), 0, 0, 0, 0, 0, overUnder)
         }
         val goal = settings.dailyGoalMinutes.coerceAtLeast(1)
         val hours = (DayScore.HOURS_MAX * minOf(worked, goal) / goal)
@@ -249,11 +251,11 @@ object BalanceCalculator {
 
         val score = (hours + breaks + energy + evening - penalty).coerceIn(0, 100)
         val label = when {
-            penalty >= 15 -> "Overdid it"
-            score >= 85 -> "Great day"
-            score >= 70 -> "Productive"
-            score >= 50 -> "Okay"
-            else -> "Light day"
+            penalty >= 15 -> tr("Overdid it", "יותר מדי")
+            score >= 85 -> tr("Great day", "יום מצוין")
+            score >= 70 -> tr("Productive", "יום פורה")
+            score >= 50 -> tr("Okay", "בסדר")
+            else -> tr("Light day", "יום קל")
         }
         return DayScore(date, worked, score, label, hours, breaks, energy, evening, penalty, overUnder)
     }
@@ -318,18 +320,18 @@ object BalanceCalculator {
 
     /** "+45 min" over, "−30 min" under, "±0 min" right on the goal. */
     fun formatOverUnder(minutes: Int): String = when {
-        minutes > 0 -> "+$minutes min"
-        minutes < 0 -> "−${-minutes} min"
-        else -> "±0 min"
+        minutes > 0 -> tr("+$minutes min", "\u200E+$minutes דק׳")
+        minutes < 0 -> tr("−${-minutes} min", "\u200E−${-minutes} דק׳")
+        else -> tr("±0 min", "\u200E±0 דק׳")
     }
 
     fun formatMinutes(minutes: Int): String {
         val h = minutes / 60
         val m = minutes % 60
         return when {
-            h == 0 -> "${m}m"
-            m == 0 -> "${h}h"
-            else -> "${h}h ${m}m"
+            h == 0 -> tr("${m}m", "$m דק׳")
+            m == 0 -> tr("${h}h", "$h שע׳")
+            else -> tr("${h}h ${m}m", "$h שע׳ $m דק׳")
         }
     }
 }

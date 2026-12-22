@@ -1,5 +1,7 @@
 package com.wlb.balance.ui
 
+import com.wlb.balance.data.ltr
+import com.wlb.balance.data.tr
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -43,8 +45,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM")
-private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
+private val dayFmt get() = DateTimeFormatter.ofPattern("EEE d MMM")
+private val timeFmt get() = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
 fun InsightsScreen(
@@ -66,8 +68,8 @@ fun InsightsScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            Text("Insights", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-            Text("Balance score covers the last 7 days", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(tr("Insights", "תובנות"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            Text(tr("Balance score covers the last 7 days", "ציון האיזון מתייחס ל-7 הימים האחרונים"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         item {
             val c = levelColor(week.level)
@@ -78,10 +80,10 @@ fun InsightsScreen(
                     }
                     Spacer(Modifier.width(20.dp))
                     Column {
-                        Text("Balance score", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(tr("Balance score", "ציון איזון"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                         Text(week.level.label, style = MaterialTheme.typography.headlineSmall, color = c, fontWeight = FontWeight.SemiBold)
                         week.averageEnergy?.let {
-                            Text("Avg energy %.1f / 5".format(it), style = MaterialTheme.typography.bodySmall)
+                            Text(tr("Avg energy", "אנרגיה ממוצעת") + " " + ltr("%.1f / 5".format(it)), style = MaterialTheme.typography.bodySmall)
                         }
                     }
                 }
@@ -94,9 +96,9 @@ fun InsightsScreen(
         item {
             Card {
                 Column(Modifier.padding(16.dp)) {
-                    Text("This week", style = MaterialTheme.typography.titleMedium)
+                    Text(tr("This week", "השבוע"), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "Dashed line = ${formatMinutes(data.settings.dailyGoalMinutes)} daily goal",
+                        tr("Dashed line = ${formatMinutes(data.settings.dailyGoalMinutes)} daily goal", "הקו המקווקו = יעד יומי של ${formatMinutes(data.settings.dailyGoalMinutes)}"),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -117,16 +119,16 @@ fun InsightsScreen(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 StatCard(
-                    "of ${formatMinutes(data.settings.weeklyLimitMinutes)} limit", formatMinutes(week.totalMinutes),
+                    tr("of ${formatMinutes(data.settings.weeklyLimitMinutes)} limit", "מגבלה: ${formatMinutes(data.settings.weeklyLimitMinutes)}"), formatMinutes(week.totalMinutes),
                     Modifier.weight(1f), valueColor = if (week.overtimeMinutes > 0) BadColor else GoodColor,
                 )
-                StatCard("Per active day", formatMinutes(avgPerActiveDay(week.days.map { it.workedMinutes })), Modifier.weight(1f))
+                StatCard(tr("Per active day", "ממוצע ליום עבודה"), formatMinutes(avgPerActiveDay(week.days.map { it.workedMinutes })), Modifier.weight(1f))
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                StatCard("Late work", formatMinutes(week.lateMinutes), Modifier.weight(1f))
-                StatCard("Days off worked", "${week.offDaysWorked}", Modifier.weight(1f))
+                StatCard(tr("Late work", "עבודה מאוחרת"), formatMinutes(week.lateMinutes), Modifier.weight(1f))
+                StatCard(tr("Days off worked", "עבודה בימי מנוחה"), "${week.offDaysWorked}", Modifier.weight(1f))
             }
         }
         item {
@@ -144,7 +146,7 @@ fun InsightsScreen(
         }
         item { DayScoreCard(BalanceCalculator.dayScore(today, data.sessions, data.settings, zone, data.absences)) }
         if (history.isNotEmpty() || data.active != null) {
-            item { Text("History", style = MaterialTheme.typography.titleMedium) }
+            item { Text(tr("History", "היסטוריה"), style = MaterialTheme.typography.titleMedium) }
             data.active?.let { active ->
                 item(key = "active-session") {
                     val start = Instant.ofEpochMilli(active.start).atZone(zone)
@@ -154,16 +156,16 @@ fun InsightsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Column(Modifier.weight(1f)) {
-                            Text("${start.format(dayFmt)} · ${start.format(timeFmt)}–now")
+                            Text(start.format(dayFmt) + " · " + ltr(start.format(timeFmt) + "–") + tr("now", "עכשיו"))
                             Text(
-                                "Running · tap to edit",
+                                tr("Running · tap to edit", "פעיל · לחצו לעריכה"),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.primary,
                             )
                         }
                         Text(formatMinutes((active.workedMillis(now) / 60_000).toInt()), fontWeight = FontWeight.SemiBold)
                         IconButton(onClick = { editingActive = true }) {
-                            Icon(Icons.Outlined.Edit, contentDescription = "Edit running session")
+                            Icon(Icons.Outlined.Edit, contentDescription = tr("Edit running session", "עריכת משמרת פעילה"))
                         }
                     }
                 }
@@ -176,15 +178,15 @@ fun InsightsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f)) {
-                        Text("${start.format(dayFmt)} · ${start.format(timeFmt)}–$endLabel")
+                        Text(start.format(dayFmt) + " · " + ltr("${start.format(timeFmt)}–$endLabel"))
                         Text(
                             if (s.end == null) {
-                                "End time empty · tap to edit"
+                                tr("End time empty · tap to edit", "חסרה שעת יציאה · לחצו לעריכה")
                             } else {
                                 listOfNotNull(
                                     if (s.manual) manualLabel(s)
-                                    else "${formatMinutes((s.breakMillis / 60_000).toInt())} break",
-                                    s.energy?.let { "energy: ${EnergyLabels[it - 1]}" },
+                                    else formatMinutes((s.breakMillis / 60_000).toInt()) + tr(" break", " הפסקה"),
+                                    s.energy?.let { tr("energy: ", "אנרגיה: ") + EnergyLabels[it - 1] },
                                 ).joinToString(" · ")
                             },
                             style = MaterialTheme.typography.bodySmall,
@@ -192,14 +194,14 @@ fun InsightsScreen(
                         )
                     }
                     Text(
-                        if (s.end != null) formatMinutes((s.workedMillis / 60_000).toInt()) else "Open",
+                        if (s.end != null) formatMinutes((s.workedMillis / 60_000).toInt()) else tr("Open", "פתוח"),
                         fontWeight = FontWeight.SemiBold,
                     )
                     IconButton(onClick = { editingSession = s }) {
-                        Icon(Icons.Outlined.Edit, contentDescription = "Edit session")
+                        Icon(Icons.Outlined.Edit, contentDescription = tr("Edit session", "עריכת משמרת"))
                     }
                     IconButton(onClick = { repo.deleteSession(s.id); onChanged() }) {
-                        Icon(Icons.Outlined.Delete, contentDescription = "Delete session")
+                        Icon(Icons.Outlined.Delete, contentDescription = tr("Delete session", "מחיקת משמרת"))
                     }
                 }
             }

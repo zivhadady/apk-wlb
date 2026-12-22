@@ -1,5 +1,11 @@
 package com.wlb.balance.ui
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.wlb.balance.data.isHebrew
+import com.wlb.balance.data.ltr
+import com.wlb.balance.data.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,11 +64,12 @@ import java.time.LocalTime
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
-private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
-private val dayFmt = DateTimeFormatter.ofPattern("EEE d")
-private val rangeFmt = DateTimeFormatter.ofPattern("d MMM")
+private val timeFmt get() = DateTimeFormatter.ofPattern("HH:mm")
+private val dayFmt get() = DateTimeFormatter.ofPattern("EEE d")
+private val rangeFmt get() = DateTimeFormatter.ofPattern("d MMM")
 
-val EnergyLabels = listOf("Drained", "Low", "Okay", "Good", "Great")
+val EnergyLabels get() = if (isHebrew) listOf("מותש", "נמוכה", "בסדר", "טובה", "מצוינת")
+else listOf("Drained", "Low", "Okay", "Good", "Great")
 
 /** The sheet's running session is shown as a row with this id. */
 private const val RUNNING = -1L
@@ -106,16 +113,16 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(Modifier.fillMaxWidth()) {
-                Total("Today", minutesOn(listOf(today)), settings.dailyGoalMinutes, Modifier.weight(1f))
+                Total(tr("Today", "היום"), minutesOn(listOf(today)), settings.dailyGoalMinutes, Modifier.weight(1f))
                 Total(
-                    if (weekOffset == 0) "This week" else "That week",
+                    if (weekOffset == 0) tr("This week", "השבוע") else tr("That week", "אותו שבוע"),
                     minutesOn(week), settings.weeklyTargetMinutes, Modifier.weight(1f),
                 )
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { weekOffset-- }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous week")
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = tr("Previous week", "שבוע קודם"))
                 }
                 Text(
                     "${week.first().format(rangeFmt)} – ${week.last().format(rangeFmt)}",
@@ -124,14 +131,14 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
                     style = MaterialTheme.typography.titleMedium,
                 )
                 IconButton(onClick = { weekOffset++ }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next week")
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = tr("Next week", "שבוע הבא"))
                 }
             }
 
             Column {
                 val header = MaterialTheme.colorScheme.surfaceVariant
                 Row {
-                    listOf("Day", "In", "Out", "Hours").forEach { SheetCell(it, background = header, bold = true) }
+                    listOf(tr("Day", "יום"), tr("In", "כניסה"), tr("Out", "יציאה"), tr("Hours", "שעות")).forEach { SheetCell(it, background = header, bold = true) }
                 }
                 week.forEach { date ->
                     val workDay = date.dayOfWeek in settings.workDays
@@ -161,10 +168,12 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
                             SheetCell(
                                 when {
                                     s == null -> ""
-                                    s.id == RUNNING -> "now…"
+                                    s.id == RUNNING -> tr("now…", "עכשיו…")
                                     s.end == null -> "?"
-                                    else -> clock(s.end, zone) +
-                                        if (BalanceCalculator.startDate(s.end, zone) != date) " +1" else ""
+                                    else -> ltr(
+                                        clock(s.end, zone) +
+                                            if (BalanceCalculator.startDate(s.end, zone) != date) " +1" else "",
+                                    )
                                 },
                                 background = background,
                                 color = if (s != null && s.end == null) WatchColor else Color.Unspecified,
@@ -188,15 +197,15 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
             }
 
             Text(
-                "Tap a time to change it. Tap Hours for breaks or delete.",
+                tr("Tap a time to change it. Tap Hours for breaks or delete.", "לחצו על שעה כדי לשנות. לחצו על ״שעות״ להפסקות או מחיקה."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 if (active == null) {
-                    Text("Started earlier:")
-                    listOf(15 to "15m ago", 30 to "30m ago", 60 to "1h ago").forEach { (min, label) ->
+                    Text(tr("Started earlier:", "התחלתי לפני:"))
+                    listOf(15 to tr("15m ago", "רבע שעה"), 30 to tr("30m ago", "חצי שעה"), 60 to tr("1h ago", "שעה")).forEach { (min, label) ->
                         AssistChip(
                             onClick = {
                                 repo.startWork(System.currentTimeMillis() - min * 60_000L)
@@ -207,10 +216,10 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
                         )
                     }
                 } else if (active.onBreak) {
-                    AssistChip(onClick = { repo.endBreak(); onChanged() }, label = { Text("End break") })
-                    Text("On break ${formatClock(now - active.breakStart!!)}")
+                    AssistChip(onClick = { repo.endBreak(); onChanged() }, label = { Text(tr("End break", "סיום הפסקה")) })
+                    Text(tr("On break", "בהפסקה") + " " + formatClock(now - active.breakStart!!))
                 } else {
-                    AssistChip(onClick = { repo.startBreak(); onChanged() }, label = { Text("Take a break") })
+                    AssistChip(onClick = { repo.startBreak(); onChanged() }, label = { Text(tr("Take a break", "יציאה להפסקה")) })
                 }
             }
         }
@@ -225,7 +234,7 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
             containerColor = if (active == null) MaterialTheme.colorScheme.primary else BadColor,
             contentColor = if (active == null) MaterialTheme.colorScheme.onPrimary else Color.White,
             icon = { Icon(if (active == null) Icons.Filled.PlayArrow else Icons.Filled.Stop, contentDescription = null) },
-            text = { Text(if (active == null) "Start" else "Stop ${formatClock(activeMillis)}") },
+            text = { Text(if (active == null) tr("Start", "התחלה") else tr("Stop", "סיום") + " " + formatClock(activeMillis)) },
         )
     }
 
@@ -234,12 +243,12 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
         val running = s?.id == RUNNING
         val current = if (c.isEnd) s?.end else s?.start
         TimeDialog(
-            title = (if (c.isEnd) "Out · " else "In · ") + c.date.format(dayFmt),
+            title = (if (c.isEnd) tr("Out · ", "יציאה · ") else tr("In · ", "כניסה · ")) + c.date.format(dayFmt),
             initial = current?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() } ?: LocalTime.now(zone),
             clearLabel = when {
                 s == null -> null
-                !c.isEnd -> "Delete row"
-                s.end != null -> "Leave blank"
+                !c.isEnd -> tr("Delete row", "מחיקת שורה")
+                s.end != null -> tr("Leave blank", "להשאיר ריק")
                 else -> null
             },
             onClear = {
@@ -311,7 +320,7 @@ private fun Total(label: String, minutes: Int, goal: Int, modifier: Modifier = M
         Text(formatMinutes(minutes), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold)
         if (goal > 0) {
             Text(
-                "of ${formatMinutes(goal)}",
+                tr("of ${formatMinutes(goal)}", "מתוך ${formatMinutes(goal)}"),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -359,23 +368,24 @@ private fun TimeDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
-        text = { TimePicker(state) },
-        confirmButton = { TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)) }) { Text("OK") } },
+        // The clock face always reads left to right, also in Hebrew.
+        text = { CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) { TimePicker(state) } },
+        confirmButton = { TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)) }) { Text(tr("OK", "אישור")) } },
         dismissButton = {
             Row {
                 if (clearLabel != null) TextButton(onClick = onClear) { Text(clearLabel) }
-                TextButton(onClick = onDismiss) { Text("Cancel") }
+                TextButton(onClick = onDismiss) { Text(tr("Cancel", "ביטול")) }
             }
         },
     )
 }
 
 /** "Added manually · 1h paid break" or "Added manually · skipped break +1h". */
-fun manualLabel(s: WorkSession): String = "Added manually · " + when {
-    s.creditMillis > 0 -> "skipped break +${formatMinutes((s.creditMillis / 60_000).toInt())}"
-    s.paidBreakMillis > 0 -> "${formatMinutes((s.paidBreakMillis / 60_000).toInt())} paid break"
-    s.breakMillis > 0 -> "${formatMinutes((s.breakMillis / 60_000).toInt())} break"
-    else -> "no break"
+fun manualLabel(s: WorkSession): String = tr("Added manually · ", "נוסף ידנית · ") + when {
+    s.creditMillis > 0 -> tr("skipped break +", "ויתור על הפסקה ") + formatMinutes((s.creditMillis / 60_000).toInt())
+    s.paidBreakMillis > 0 -> formatMinutes((s.paidBreakMillis / 60_000).toInt()) + tr(" paid break", " הפסקה בתשלום")
+    s.breakMillis > 0 -> formatMinutes((s.breakMillis / 60_000).toInt()) + tr(" break", " הפסקה")
+    else -> tr("no break", "ללא הפסקה")
 }
 
 private fun clock(millis: Long, zone: ZoneId) = Instant.ofEpochMilli(millis).atZone(zone).format(timeFmt)

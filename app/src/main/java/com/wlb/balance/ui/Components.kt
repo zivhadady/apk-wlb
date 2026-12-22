@@ -1,5 +1,9 @@
 package com.wlb.balance.ui
 
+import androidx.compose.ui.unit.LayoutDirection
+import com.wlb.balance.data.isHebrew
+import com.wlb.balance.data.ltr
+import com.wlb.balance.data.tr
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.Canvas
 import com.wlb.balance.data.DayScore
@@ -102,6 +106,8 @@ fun WeekBars(days: List<DayStats>, goalMinutes: Int, modifier: Modifier = Modifi
             val slot = size.width / days.size
             val barW = slot * 0.55f
             days.forEachIndexed { i, d ->
+                // Canvas does not mirror itself: in Hebrew the first day is on the right, like its label.
+                val column = if (layoutDirection == LayoutDirection.Rtl) days.size - 1 - i else i
                 val h = size.height * (d.workedMinutes / maxMinutes)
                 val color = when {
                     d.workedMinutes > goalMinutes + 60 -> BadColor
@@ -111,7 +117,7 @@ fun WeekBars(days: List<DayStats>, goalMinutes: Int, modifier: Modifier = Modifi
                 if (d.workedMinutes > 0) {
                     drawRoundRect(
                         color,
-                        topLeft = Offset(i * slot + (slot - barW) / 2, size.height - h),
+                        topLeft = Offset(column * slot + (slot - barW) / 2, size.height - h),
                         size = Size(barW, h),
                         cornerRadius = CornerRadius(6.dp.toPx()),
                     )
@@ -127,7 +133,7 @@ fun WeekBars(days: List<DayStats>, goalMinutes: Int, modifier: Modifier = Modifi
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
             days.forEach { d ->
                 Text(
-                    d.date.dayOfWeek.getDisplayName(TextStyle.SHORT, LocalConfiguration.current.locales[0]).take(3),
+                    d.date.dayOfWeek.getDisplayName(if (isHebrew) TextStyle.NARROW else TextStyle.SHORT, LocalConfiguration.current.locales[0]).take(3),
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -152,10 +158,10 @@ fun TargetsCard(
     if (weekTarget <= 0 && monthTarget <= 0) return
     Card(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Targets", style = MaterialTheme.typography.titleMedium)
-            if (weekTarget > 0) TargetRow("This week", weekMinutes, weekTarget, weekWorkDaysLeft, "You've done your hours. Take the rest of the week off.")
+            Text(tr("Targets", "יעדים"), style = MaterialTheme.typography.titleMedium)
+            if (weekTarget > 0) TargetRow(tr("This week", "השבוע"), weekMinutes, weekTarget, weekWorkDaysLeft, tr("You've done your hours. Take the rest of the week off.", "השלמתם את השעות. אפשר לנוח עד סוף השבוע."))
             if (monthTarget > 0) {
-                TargetRow("This month", monthMinutes, monthTarget, monthWorkDaysLeft, "You've done your hours. Ease off for the rest of the month.")
+                TargetRow(tr("This month", "החודש"), monthMinutes, monthTarget, monthWorkDaysLeft, tr("You've done your hours. Ease off for the rest of the month.", "השלמתם את השעות. אפשר להוריד קצב עד סוף החודש."))
                 monthNote?.let {
                     Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
@@ -180,9 +186,9 @@ private fun TargetRow(label: String, minutes: Int, target: Int, workDaysLeft: In
             Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
             Text(
                 when {
-                    over -> "+${formatMinutes(-left)} over target"
-                    reached -> "Target reached"
-                    else -> "${formatMinutes(left)} left"
+                    over -> tr("+${formatMinutes(-left)} over target", "${formatMinutes(-left)} מעל היעד")
+                    reached -> tr("Target reached", "היעד הושג")
+                    else -> tr("${formatMinutes(left)} left", "נשארו ${formatMinutes(left)}")
                 },
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
@@ -201,7 +207,7 @@ private fun TargetRow(label: String, minutes: Int, target: Int, workDaysLeft: In
         )
         Spacer(Modifier.height(4.dp))
         Text(
-            "${formatMinutes(minutes)} of ${formatMinutes(target)} done · ${(progress * 100).toInt()}%",
+            tr("${formatMinutes(minutes)} of ${formatMinutes(target)} done", "בוצעו ${formatMinutes(minutes)} מתוך ${formatMinutes(target)}") + " · ${(progress * 100).toInt()}%",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -212,8 +218,11 @@ private fun TargetRow(label: String, minutes: Int, target: Int, workDaysLeft: In
                 color = if (over) WatchColor else MaterialTheme.colorScheme.onSurfaceVariant,
             )
             workDaysLeft > 0 -> Text(
-                "≈ ${formatMinutes((left + workDaysLeft - 1) / workDaysLeft)} a day over $workDaysLeft work day" +
-                    (if (workDaysLeft == 1) "" else "s") + " left",
+                tr(
+                    "≈ ${formatMinutes((left + workDaysLeft - 1) / workDaysLeft)} a day over $workDaysLeft work day" +
+                        (if (workDaysLeft == 1) "" else "s") + " left",
+                    "כ-${formatMinutes((left + workDaysLeft - 1) / workDaysLeft)} ליום · ימי עבודה שנותרו: $workDaysLeft",
+                ),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -241,20 +250,20 @@ fun DayScoreCard(d: DayScore, modifier: Modifier = Modifier) {
                 }
                 Spacer(Modifier.width(16.dp))
                 Column {
-                    Text("Today's score", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Today's score", "הציון להיום"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(d.label, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold, color = c)
                 }
             }
             if (d.score != null) {
                 Spacer(Modifier.height(12.dp))
-                ScorePart("Hours toward goal", d.hoursPoints, DayScore.HOURS_MAX)
-                ScorePart("Breaks", d.breakPoints, DayScore.BREAKS_MAX)
-                ScorePart("Energy", d.energyPoints, DayScore.ENERGY_MAX)
-                ScorePart("Evening free", d.eveningPoints, DayScore.EVENING_MAX)
+                ScorePart(tr("Hours toward goal", "שעות מול היעד"), d.hoursPoints, DayScore.HOURS_MAX)
+                ScorePart(tr("Breaks", "הפסקות"), d.breakPoints, DayScore.BREAKS_MAX)
+                ScorePart(tr("Energy", "אנרגיה"), d.energyPoints, DayScore.ENERGY_MAX)
+                ScorePart(tr("Evening free", "ערב פנוי"), d.eveningPoints, DayScore.EVENING_MAX)
                 if (d.overworkPenalty > 0) {
                     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp)) {
-                        Text("Overwork", Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = BadColor)
-                        Text("−${d.overworkPenalty}", style = MaterialTheme.typography.bodySmall, color = BadColor, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Overwork", "עבודת יתר"), Modifier.weight(1f), style = MaterialTheme.typography.bodySmall, color = BadColor)
+                        Text(ltr("−${d.overworkPenalty}"), style = MaterialTheme.typography.bodySmall, color = BadColor, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -284,9 +293,9 @@ private fun ScorePart(label: String, points: Int, max: Int) {
 fun DailyScoresCard(days: List<DayScore>, modifier: Modifier = Modifier) {
     Card(modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp)) {
-            Text("Daily scores", style = MaterialTheme.typography.titleMedium)
+            Text(tr("Daily scores", "ציונים יומיים"), style = MaterialTheme.typography.titleMedium)
             Text(
-                "Goal hours, breaks, energy and free evenings. Overwork costs points.",
+                tr("Goal hours, breaks, energy and free evenings. Overwork costs points.", "שעות יעד, הפסקות, אנרגיה וערבים פנויים. עבודת יתר מורידה נקודות."),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -298,7 +307,7 @@ fun DailyScoresCard(days: List<DayScore>, modifier: Modifier = Modifier) {
                         Text(d.date.format(java.time.format.DateTimeFormatter.ofPattern("EEE d MMM")))
                         Row {
                             Text(
-                                if (d.workedMinutes > 0) formatMinutes(d.workedMinutes) + " worked" else "—",
+                                if (d.workedMinutes > 0) formatMinutes(d.workedMinutes) + tr(" worked", " עבודה") else "—",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

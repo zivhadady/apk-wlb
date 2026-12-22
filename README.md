@@ -8,6 +8,7 @@ Track your working time and see whether your work and life stay in balance.
 
 - **Hours** (first screen): the week as a spreadsheet with *In*, *Out* and *Hours*, plus today's and the week's totals. Tap a time to change it; *Out* can be left blank and filled in later.
 - **Start / Stop**: a button on the side, with *15m / 30m / 1h ago* shortcuts if you forgot to start.
+- **English and Hebrew**, with a right-to-left layout in Hebrew. Follows the phone language; on Android 13+ it can also be chosen under Settings.
 - **Live notification**: shows a running timer with Break, Resume and Stop buttons, so you can track time without opening the app.
 - **Nudges**: reminds you to take a break after a set amount of focused time, and tells you when you reach your daily goal.
 - **Insights**: a balance score from 0 to 100 (Balanced, Watch out, Strained or Burnout risk), a 7-day hours chart, weekly total against your limit, late-evening work, days off you worked, and tips.

@@ -1,5 +1,10 @@
 package com.wlb.balance
 
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.wlb.balance.data.isHebrew
+import com.wlb.balance.data.tr
 import android.Manifest
 import android.os.Build
 import android.os.Bundle
@@ -46,14 +51,16 @@ class MainActivity : ComponentActivity() {
 
         val repo = Repository.get(this)
         setContent {
-            WlbTheme {
+            // Direction follows the app's language, so English never shows mirrored and vice versa.
+            val direction = if (isHebrew) LayoutDirection.Rtl else LayoutDirection.Ltr
+            CompositionLocalProvider(LocalLayoutDirection provides direction) { WlbTheme {
                 val data by repo.data.collectAsStateWithLifecycle()
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 val tabs = listOf(
-                    "Hours" to Icons.Outlined.TableChart,
-                    "Insights" to Icons.Outlined.Insights,
-                    "Summary" to Icons.Outlined.Summarize,
-                    "Settings" to Icons.Outlined.Settings,
+                    tr("Hours", "שעות") to Icons.Outlined.TableChart,
+                    tr("Insights", "תובנות") to Icons.Outlined.Insights,
+                    tr("Summary", "סיכום") to Icons.Outlined.Summarize,
+                    tr("Settings", "הגדרות") to Icons.Outlined.Settings,
                 )
                 Scaffold(
                     bottomBar = {
@@ -78,7 +85,7 @@ class MainActivity : ComponentActivity() {
                         else -> SettingsScreen(data, repo, changed, mod)
                     }
                 }
-            }
+            } }
         }
     }
 

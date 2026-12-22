@@ -1,5 +1,6 @@
 package com.wlb.balance.ui
 
+import com.wlb.balance.data.tr
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -51,15 +52,15 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
 
-private val monthFmt = DateTimeFormatter.ofPattern("MMMM yyyy")
-private val shortMonthFmt = DateTimeFormatter.ofPattern("MMM yyyy")
-private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM")
+private val monthFmt get() = DateTimeFormatter.ofPattern("MMMM yyyy")
+private val shortMonthFmt get() = DateTimeFormatter.ofPattern("MMM yyyy")
+private val dayFmt get() = DateTimeFormatter.ofPattern("EEE d MMM")
 
 /** "+12h" for overtime, "−3h 30m" for under-time, "0m" when even. */
 fun signedMinutes(m: Int): String = when {
-    m > 0 -> "+" + formatMinutes(m)
-    m < 0 -> "−" + formatMinutes(-m)
-    else -> "0m"
+    m > 0 -> "\u200E+" + formatMinutes(m)
+    m < 0 -> "\u200E−" + formatMinutes(-m)
+    else -> formatMinutes(0)
 }
 
 private fun balanceColor(m: Int): Color = when {
@@ -95,10 +96,11 @@ fun AppTargetsCard(data: AppData, today: LocalDate, zone: ZoneId, activeMinutes:
     }
     val note = buildList {
         current?.carryIn?.takeIf { it != 0 }?.let {
-            add(if (it > 0) "${formatMinutes(it)} overtime carried in" else "${formatMinutes(-it)} under-time carried in")
+            add(if (it > 0) tr("${formatMinutes(it)} overtime carried in", "הועברו ${formatMinutes(it)} שעות נוספות")
+            else tr("${formatMinutes(-it)} under-time carried in", "הועבר חוסר של ${formatMinutes(-it)}"))
         }
-        (current?.absenceDays ?: monthOff).takeIf { it > 0 }?.let { add("$it day(s) off") }
-    }.takeIf { it.isNotEmpty() }?.joinToString(" · ", prefix = "Target adjusted: ")
+        (current?.absenceDays ?: monthOff).takeIf { it > 0 }?.let { add(tr("$it day(s) off", "ימי היעדרות: $it")) }
+    }.takeIf { it.isNotEmpty() }?.joinToString(" · ", prefix = tr("Target adjusted: ", "היעד עודכן: "))
 
     TargetsCard(
         weekMinutes = totals.weekMinutes + activeMinutes,
@@ -143,7 +145,7 @@ fun SummaryScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifi
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         item {
-            Text("Summary", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+            Text(tr("Summary", "סיכום"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
             Text(today.format(monthFmt), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
 
@@ -153,7 +155,7 @@ fun SummaryScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifi
             val c = balanceColor(carried)
             Card(colors = CardDefaults.cardColors(containerColor = (if (c == Color.Unspecified) MaterialTheme.colorScheme.primary else c).copy(alpha = 0.12f))) {
                 Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                    Text("Time balance", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(tr("Time balance", "מאזן שעות"), color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(
                         signedMinutes(carried),
                         style = MaterialTheme.typography.displaySmall,
@@ -162,11 +164,11 @@ fun SummaryScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifi
                     )
                     Text(
                         when {
-                            s.monthlyTargetMinutes <= 0 -> "Set a monthly target in Settings to keep a time balance."
-                            current == null -> "Start tracking to build your time balance."
-                            carried > 0 -> "Overtime from earlier months. This month's target is ${formatMinutes(carried)} lower."
-                            carried < 0 -> "Under-time from earlier months. This month's target is ${formatMinutes(-carried)} higher."
-                            else -> "You're even. Over- and under-time carries into the next month."
+                            s.monthlyTargetMinutes <= 0 -> tr("Set a monthly target in Settings to keep a time balance.", "הגדירו יעד חודשי בהגדרות כדי לעקוב אחר מאזן השעות.")
+                            current == null -> tr("Start tracking to build your time balance.", "התחילו לרשום שעות כדי לבנות מאזן.")
+                            carried > 0 -> tr("Overtime from earlier months. This month's target is ${formatMinutes(carried)} lower.", "שעות נוספות מחודשים קודמים. היעד החודשי נמוך ב-${formatMinutes(carried)}.")
+                            carried < 0 -> tr("Under-time from earlier months. This month's target is ${formatMinutes(-carried)} higher.", "חוסר מחודשים קודמים. היעד החודשי גבוה ב-${formatMinutes(-carried)}.")
+                            else -> tr("You're even. Over- and under-time carries into the next month.", "אתם מאוזנים. עודף או חוסר בשעות עוברים לחודש הבא.")
                         },
                         style = MaterialTheme.typography.bodyMedium,
                     )
@@ -174,9 +176,9 @@ fun SummaryScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifi
                         Spacer(Modifier.height(8.dp))
                         Text(
                             when {
-                                it > 0 -> "This month: ${formatMinutes(it)} ahead of pace"
-                                it < 0 -> "This month: ${formatMinutes(-it)} behind pace"
-                                else -> "This month: right on pace"
+                                it > 0 -> tr("This month: ${formatMinutes(it)} ahead of pace", "החודש: ${formatMinutes(it)} לפני הקצב")
+                                it < 0 -> tr("This month: ${formatMinutes(-it)} behind pace", "החודש: ${formatMinutes(-it)} אחרי הקצב")
+                                else -> tr("This month: right on pace", "החודש: בדיוק בקצב")
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -190,27 +192,27 @@ fun SummaryScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifi
         if (current != null) item {
             Card {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("This month", style = MaterialTheme.typography.titleMedium)
+                    Text(tr("This month", "החודש"), style = MaterialTheme.typography.titleMedium)
                     Spacer(Modifier.height(4.dp))
-                    SummaryLine("Monthly target", formatMinutes(s.monthlyTargetMinutes))
+                    SummaryLine(tr("Monthly target", "יעד חודשי"), formatMinutes(s.monthlyTargetMinutes))
                     if (current.absenceDays > 0) {
-                        SummaryLine("Days off (${current.absenceDays})", "−" + formatMinutes(current.absenceMinutes))
+                        SummaryLine(tr("Days off", "ימי היעדרות") + " (${current.absenceDays})", "\u200E−" + formatMinutes(current.absenceMinutes))
                     }
                     if (current.target + current.absenceMinutes < s.monthlyTargetMinutes) {
-                        SummaryLine("Started tracking mid-month", "prorated")
+                        SummaryLine(tr("Started tracking mid-month", "המעקב התחיל באמצע החודש"), tr("prorated", "יעד יחסי"))
                     }
                     if (current.carryIn != 0) {
                         SummaryLine(
-                            "Carried in",
-                            if (current.carryIn > 0) "−" + formatMinutes(current.carryIn) else "+" + formatMinutes(-current.carryIn),
+                            tr("Carried in", "הועבר מחודשים קודמים"),
+                            if (current.carryIn > 0) "\u200E−" + formatMinutes(current.carryIn) else "\u200E+" + formatMinutes(-current.carryIn),
                         )
                     }
                     HorizontalDivider()
-                    SummaryLine("Needed this month", formatMinutes(current.effectiveTarget), bold = true)
-                    SummaryLine("Worked so far", formatMinutes(current.workedMinutes))
+                    SummaryLine(tr("Needed this month", "נדרש החודש"), formatMinutes(current.effectiveTarget), bold = true)
+                    SummaryLine(tr("Worked so far", "עבדתם עד כה"), formatMinutes(current.workedMinutes))
                     val left = current.effectiveTarget - current.workedMinutes
                     SummaryLine(
-                        if (left >= 0) "Left" else "Over",
+                        if (left >= 0) tr("Left", "נשאר") else tr("Over", "מעל היעד"),
                         formatMinutes(abs(left)),
                         bold = true,
                         color = if (left >= 0) MaterialTheme.colorScheme.primary else WatchColor,
@@ -219,9 +221,9 @@ fun SummaryScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifi
                         HorizontalDivider()
                         val avg = monthScores.mapNotNull { it.score }.average().toInt()
                         val best = monthScores.maxBy { it.score ?: 0 }
-                        SummaryLine("Average day score", "$avg")
-                        SummaryLine("Best day", "${best.date.format(dayFmt)} · ${best.score}")
-                        SummaryLine("Days worked", "${monthScores.size}")
+                        SummaryLine(tr("Average day score", "ציון יומי ממוצע"), "$avg")
+                        SummaryLine(tr("Best day", "היום הטוב ביותר"), "${best.date.format(dayFmt)} · ${best.score}")
+                        SummaryLine(tr("Days worked", "ימי עבודה"), "${monthScores.size}")
                     }
                 }
             }
@@ -232,9 +234,9 @@ fun SummaryScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifi
             val thisYear = data.absences.filter { it.date.year == today.year }
             Card {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
-                    Text("Days off", style = MaterialTheme.typography.titleMedium)
+                    Text(tr("Days off", "ימי היעדרות"), style = MaterialTheme.typography.titleMedium)
                     Text(
-                        "A day off on a work day takes ${formatMinutes(s.dailyGoalMinutes)} off your week and month targets.",
+                        tr("A day off on a work day takes ${formatMinutes(s.dailyGoalMinutes)} off your week and month targets.", "כל יום היעדרות ביום עבודה מוריד ${formatMinutes(s.dailyGoalMinutes)} מהיעד השבועי והחודשי."),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -262,20 +264,20 @@ fun SummaryScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifi
                 Column(Modifier.weight(1f)) {
                     Text(a.date.format(dayFmt))
                     Text(
-                        a.type.label + if (a.date.dayOfWeek !in s.workDays) " · not a work day" else "",
+                        a.type.label + if (a.date.dayOfWeek !in s.workDays) tr(" · not a work day", " · לא יום עבודה") else "",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(onClick = { repo.removeAbsence(a.date); onChanged() }) {
-                    Icon(Icons.Outlined.Delete, contentDescription = "Remove ${a.type.label} on ${a.date.format(dayFmt)}")
+                    Icon(Icons.Outlined.Delete, contentDescription = tr("Remove ${a.type.label} on ${a.date.format(dayFmt)}", "הסרת ${a.type.label} ב-${a.date.format(dayFmt)}"))
                 }
             }
         }
 
         // Month history
         if (months.isNotEmpty()) {
-            item { Text("Monthly history", style = MaterialTheme.typography.titleMedium) }
+            item { Text(tr("Monthly history", "היסטוריה חודשית"), style = MaterialTheme.typography.titleMedium) }
             items(months.reversed(), key = { "m-" + it.month }) { m -> MonthRow(m, if (m.isCurrent) pace else null) }
         }
     }
@@ -295,25 +297,27 @@ private fun MonthRow(m: MonthSummary, pace: Int?) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
-                    m.month.format(shortMonthFmt) + if (m.isCurrent) " (so far)" else "",
+                    m.month.format(shortMonthFmt) + if (m.isCurrent) tr(" (so far)", " (עד כה)") else "",
                     style = MaterialTheme.typography.titleSmall,
                     modifier = Modifier.weight(1f),
                 )
                 if (m.isCurrent) {
-                    pace?.let { Text("${signedMinutes(it)} vs pace", fontWeight = FontWeight.SemiBold, color = balanceColor(it)) }
+                    pace?.let { Text(signedMinutes(it) + tr(" vs pace", " מול הקצב"), fontWeight = FontWeight.SemiBold, color = balanceColor(it)) }
                 } else {
                     Text(signedMinutes(m.difference), fontWeight = FontWeight.SemiBold, color = balanceColor(m.difference))
                 }
             }
             Text(
-                "${formatMinutes(m.workedMinutes)} worked of ${formatMinutes(m.target)} target" +
-                    if (m.absenceDays > 0) " · ${m.absenceDays} day(s) off" else "",
+                tr(
+                    "${formatMinutes(m.workedMinutes)} worked of ${formatMinutes(m.target)} target",
+                    "${formatMinutes(m.workedMinutes)} מתוך יעד של ${formatMinutes(m.target)}",
+                ) + if (m.absenceDays > 0) tr(" · ${m.absenceDays} day(s) off", " · ימי היעדרות: ${m.absenceDays}") else "",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                if (m.isCurrent) "Brought in: ${signedMinutes(m.carryIn)} · still running"
-                else "Carried into next month: ${signedMinutes(m.balance)}",
+                if (m.isCurrent) tr("Brought in: ${signedMinutes(m.carryIn)} · still running", "הועבר לחודש זה: ${signedMinutes(m.carryIn)} · עדיין פעיל")
+                else tr("Carried into next month: ${signedMinutes(m.balance)}", "עובר לחודש הבא: ${signedMinutes(m.balance)}"),
                 style = MaterialTheme.typography.bodySmall,
                 color = balanceColor(if (m.isCurrent) m.carryIn else m.balance),
             )
@@ -345,13 +349,13 @@ private fun AbsenceRangeDialog(type: AbsenceType, onDismiss: () -> Unit, onPick:
                     val to = state.selectedEndDateMillis?.let(::toDate) ?: from
                     onPick(from, to)
                 },
-            ) { Text("Add") }
+            ) { Text(tr("Add", "הוספה")) }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Cancel", "ביטול")) } },
     ) {
         DateRangePicker(
             state,
-            title = { Text("${type.label}: pick a day or a range", Modifier.padding(start = 24.dp, top = 16.dp)) },
+            title = { Text(tr("${type.label}: pick a day or a range", "${type.label}: בחרו יום או טווח"), Modifier.padding(start = 24.dp, top = 16.dp)) },
             modifier = Modifier.weight(1f),
         )
     }

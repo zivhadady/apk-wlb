@@ -1,5 +1,11 @@
 package com.wlb.balance.ui
 
+import android.app.LocaleManager
+import android.os.Build
+import android.os.LocaleList
+import androidx.compose.ui.platform.LocalContext
+import com.wlb.balance.data.isHebrew
+import com.wlb.balance.data.tr
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -45,61 +51,77 @@ fun SettingsScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modif
     var confirmClear by remember { mutableStateOf(false) }
 
     Column(modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp)) {
-        Text("Settings", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-        Text("Set the boundaries that keep you balanced", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(tr("Settings", "הגדרות"), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        Text(tr("Set the boundaries that keep you balanced", "הגבולות ששומרים על האיזון"), color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(16.dp))
 
+        // Android 13 and up can change the language of a single app.
+        if (Build.VERSION.SDK_INT >= 33) {
+            val locales = LocalContext.current.getSystemService(LocaleManager::class.java)
+            Text("Language · שפה", style = MaterialTheme.typography.titleMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf("en" to "English", "he" to "עברית").forEach { (tag, name) ->
+                    FilterChip(
+                        selected = isHebrew == (tag == "he"),
+                        onClick = { locales.applicationLocales = LocaleList.forLanguageTags(tag) },
+                        label = { Text(name) },
+                    )
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
         SliderSetting(
-            "Daily goal", formatMinutes(s.dailyGoalMinutes),
+            tr("Daily goal", "יעד יומי"), formatMinutes(s.dailyGoalMinutes),
             value = s.dailyGoalMinutes / 30f, range = 2f..24f, // 1h – 12h in 30 min steps
         ) { v -> repo.updateSettings { it.copy(dailyGoalMinutes = v.roundToInt() * 30) }; onChanged() }
 
         SliderSetting(
-            "Weekly limit", formatMinutes(s.weeklyLimitMinutes),
+            tr("Weekly limit", "מגבלה שבועית"), formatMinutes(s.weeklyLimitMinutes),
             value = s.weeklyLimitMinutes / 60f, range = 10f..70f,
         ) { v -> repo.updateSettings { it.copy(weeklyLimitMinutes = v.roundToInt() * 60) } }
 
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
-        Text("Targets", style = MaterialTheme.typography.titleMedium)
+        Text(tr("Targets", "יעדים"), style = MaterialTheme.typography.titleMedium)
         Text(
-            "Hours you want to reach. Progress shows on Today and Insights. Slide to 0 to hide.",
+            tr("Hours you want to reach. Progress shows on Today and Insights. Slide to 0 to hide.", "השעות שאתם רוצים להגיע אליהן. ההתקדמות מוצגת במסך התובנות. 0 מסתיר את היעד."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         SliderSetting(
-            "Weekly target", if (s.weeklyTargetMinutes == 0) "Off" else formatMinutes(s.weeklyTargetMinutes),
+            tr("Weekly target", "יעד שבועי"), if (s.weeklyTargetMinutes == 0) tr("Off", "כבוי") else formatMinutes(s.weeklyTargetMinutes),
             value = s.weeklyTargetMinutes / 60f, range = 0f..80f, // off, 1h – 80h
         ) { v -> repo.updateSettings { it.copy(weeklyTargetMinutes = v.roundToInt() * 60) } }
 
         SliderSetting(
-            "Monthly target", if (s.monthlyTargetMinutes == 0) "Off" else formatMinutes(s.monthlyTargetMinutes),
+            tr("Monthly target", "יעד חודשי"), if (s.monthlyTargetMinutes == 0) tr("Off", "כבוי") else formatMinutes(s.monthlyTargetMinutes),
             value = s.monthlyTargetMinutes / 300f, range = 0f..80f, // off, 5h – 400h in 5h steps
         ) { v -> repo.updateSettings { it.copy(monthlyTargetMinutes = v.roundToInt() * 300) } }
 
         SliderSetting(
-            "Break length", formatMinutes(s.manualBreakMinutes),
+            tr("Break length", "אורך הפסקה"), formatMinutes(s.manualBreakMinutes),
             value = s.manualBreakMinutes / 15f, range = 1f..16f, // 15 min – 4 h
         ) { v -> repo.updateSettings { it.copy(manualBreakMinutes = v.roundToInt() * 15) } }
         Text(
-            "Used when you add hours by hand. A break you take is paid; a skipped one adds this much work.",
+            tr("Used when you add hours by hand. A break you take is paid; a skipped one adds this much work.", "לעריכת משמרת: הפסקה שנלקחה היא בתשלום, הפסקה שלא נוצלה מתווספת לשעות העבודה."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
 
         SliderSetting(
-            "Break reminder",
-            if (s.breakEveryMinutes == 0) "Off" else "every ${formatMinutes(s.breakEveryMinutes)}",
+            tr("Break reminder", "תזכורת להפסקה"),
+            if (s.breakEveryMinutes == 0) tr("Off", "כבוי") else tr("every ", "כל ") + formatMinutes(s.breakEveryMinutes),
             value = s.breakEveryMinutes / 15f, range = 0f..12f, // off, 15 min – 3 h
         ) { v -> repo.updateSettings { it.copy(breakEveryMinutes = v.roundToInt() * 15) }; onChanged() }
 
         SliderSetting(
-            "Evening starts at", "%02d:00".format(s.eveningCutoffHour),
+            tr("Evening starts at", "הערב מתחיל ב"), "%02d:00".format(s.eveningCutoffHour),
             value = s.eveningCutoffHour.toFloat(), range = 15f..23f,
         ) { v -> repo.updateSettings { it.copy(eveningCutoffHour = v.roundToInt()) } }
 
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
-        Text("Week starts on", style = MaterialTheme.typography.titleMedium)
+        Text(tr("Week starts on", "תחילת השבוע"), style = MaterialTheme.typography.titleMedium)
         Spacer(Modifier.height(8.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             listOf(DayOfWeek.SUNDAY, DayOfWeek.MONDAY, DayOfWeek.SATURDAY).forEach { day ->
@@ -112,9 +134,9 @@ fun SettingsScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modif
         }
 
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
-        Text("Work days", style = MaterialTheme.typography.titleMedium)
+        Text(tr("Work days", "ימי עבודה"), style = MaterialTheme.typography.titleMedium)
         Text(
-            "Work on other days counts against your balance",
+            tr("Work on other days counts against your balance", "עבודה בימים אחרים פוגעת באיזון"),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -137,9 +159,9 @@ fun SettingsScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modif
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("Notifications", style = MaterialTheme.typography.titleMedium)
+                Text(tr("Notifications", "התראות"), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    "Live timer, break reminders and end-of-day nudges",
+                    tr("Live timer, break reminders and end-of-day nudges", "שעון פעיל, תזכורות להפסקה וסיום יום"),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -151,10 +173,10 @@ fun SettingsScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modif
         }
 
         HorizontalDivider(Modifier.padding(vertical = 12.dp))
-        OutlinedButton(onClick = { confirmClear = true }) { Text("Clear all history", color = BadColor) }
+        OutlinedButton(onClick = { confirmClear = true }) { Text(tr("Clear all history", "מחיקת כל ההיסטוריה"), color = BadColor) }
         Spacer(Modifier.height(24.dp))
         Text(
-            "All data stays on this device.",
+            tr("All data stays on this device.", "כל המידע נשמר במכשיר בלבד."),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -163,14 +185,14 @@ fun SettingsScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modif
     if (confirmClear) {
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Clear all history?") },
-            text = { Text("This deletes every tracked session and stops the running timer. It can't be undone.") },
+            title = { Text(tr("Clear all history?", "למחוק את כל ההיסטוריה?")) },
+            text = { Text(tr("This deletes every tracked session and stops the running timer. It can't be undone.", "כל המשמרות יימחקו והשעון הפעיל ייעצר. אי אפשר לבטל.")) },
             confirmButton = {
                 TextButton(onClick = { repo.clearHistory(); onChanged(); confirmClear = false }) {
-                    Text("Delete", color = BadColor)
+                    Text(tr("Delete", "מחיקה"), color = BadColor)
                 }
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text(tr("Cancel", "ביטול")) } },
         )
     }
 }
