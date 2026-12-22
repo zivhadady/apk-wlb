@@ -17,7 +17,7 @@ Track your working time and see whether your work and life stay in balance.
 
 ## Install
 
-Copy `release/Balance-1.1.0.apk` to an Android 8.0+ phone and open it. It installs as **Balance Hours**, next to any older *Balance* app, so nothing has to be uninstalled first (old hours stay in the old app). You may need to allow "Install unknown apps". It is signed with a debug key, so use your own keystore before publishing to the Play Store.
+Copy `release/Balance-1.1.0.apk` to an Android 8.0+ phone and open it. An update installs over the old app and keeps your hours, as long as both were signed with the same key. You may need to allow "Install unknown apps". It is signed with a debug key, so use your own keystore before publishing to the Play Store.
 
 ## Build
 
