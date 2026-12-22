@@ -1,0 +1,111 @@
+# Every push to a branch publishes a test APK for that branch under Releases.
+name: Branch release
+
+on:
+  push:
+    branches-ignore:
+      - main
+      - "dependabot/**"
+  delete:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: branch-release-${{ github.event.ref }}
+  cancel-in-progress: true
+
+jobs:
+  publish:
+    name: Build & publish test APK
+    if: github.event_name == 'push' && github.ref_type == 'branch' && !github.event.deleted
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
+        with:
+          cache-read-only: true
+
+      - name: Resolve names and version
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SLUG="$(printf '%s' "${GITHUB_REF_NAME}" | tr -c 'A-Za-z0-9._-' '-')"
+          # Same version code as the latest real release, so a phone can switch
+          # between that release and this build without uninstalling.
+          LATEST="$(gh release list -R "${GITHUB_REPOSITORY}" --exclude-pre-releases --exclude-drafts \
+            --limit 1 --json tagName -q '.[0].tagName')"
+          CORE="${LATEST#v}"
+          IFS='.' read -r MAJOR MINOR PATCH <<< "${CORE%%-*}"
+          echo "slug=${SLUG}" >> "${GITHUB_OUTPUT}"
+          echo "version=${CORE}-${SLUG}" >> "${GITHUB_OUTPUT}"
+          echo "version_code=$(( 10#${MAJOR} * 10000 + 10#${MINOR} * 100 + 10#${PATCH:-0} ))" >> "${GITHUB_OUTPUT}"
+
+      - name: Configure signing
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+        run: |
+          # Without the shared key the APK could not update the installed app.
+          if [ -z "${KEYSTORE_BASE64}" ]; then
+            echo "::error::KEYSTORE_BASE64 secret is not set."
+            exit 1
+          fi
+          umask 077
+          printf '%s' "${KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/release.jks"
+          echo "KEYSTORE_PATH=${RUNNER_TEMP}/release.jks" >> "${GITHUB_ENV}"
+
+      - name: Test and build APK
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+        run: |
+          ./gradlew --console=plain testDebugUnitTest assembleRelease \
+            -PversionName="${VERSION}" -PversionCode="${VERSION_CODE}"
+
+      - name: Publish pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SLUG: ${{ steps.meta.outputs.slug }}
+        run: |
+          TAG="branch-${SLUG}"
+          cp app/build/outputs/apk/release/app-release.apk "Balance-${SLUG}.apk"
+          # Replace the previous build of this branch.
+          gh release delete "${TAG}" -R "${GITHUB_REPOSITORY}" --cleanup-tag --yes || true
+          gh release create "${TAG}" "Balance-${SLUG}.apk" -R "${GITHUB_REPOSITORY}" \
+            --target "${GITHUB_SHA}" --prerelease --title "Test build: ${GITHUB_REF_NAME}" \
+            --notes "Test build of ${GITHUB_REF_NAME} at ${GITHUB_SHA}. It replaces the installed Balance app."
+
+  cleanup:
+    name: Remove test release of a deleted branch
+    if: github.event_name == 'delete' && github.event.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Delete pre-release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BRANCH: ${{ github.event.ref }}
+        run: |
+          TAG="branch-$(printf '%s' "${BRANCH}" | tr -c 'A-Za-z0-9._-' '-')"
+          gh release delete "${TAG}" -R "${GITHUB_REPOSITORY}" --cleanup-tag --yes || true

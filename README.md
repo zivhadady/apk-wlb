@@ -33,6 +33,7 @@ Requires JDK 17–21 and the Android SDK (platform 37).
 
 - **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)): on every push and pull request to `main`, runs in parallel: unit tests + Android lint (security checks fail the build) + debug APK, the R8 release APK, a gitleaks secret scan, and Gradle wrapper validation. Uses the Gradle build and configuration cache. Dependabot keeps Gradle dependencies and Actions up to date.
 - **Release** ([`.github/workflows/release.yml`](.github/workflows/release.yml)): triggered by pushing a version tag (`git tag v1.0.0 && git push origin v1.0.0`) or manually via **Actions → Release → Run workflow**. Runs unit tests, builds a versioned APK (`Balance-<version>.apk`), SHA-256 checksum, and AAB (`Balance-<version>.aab`), and publishes a GitHub Release with auto-generated release notes.
+- **Branch releases** ([`.github/workflows/branch-release.yml`](.github/workflows/branch-release.yml)): every push to a branch other than `main` publishes a pre-release named *Test build: <branch>* with an APK to try on a phone. It installs over the normal app and is removed when the branch is deleted.
 - **Release signing (optional)**: by default, release builds fall back to the debug key so APKs install directly. To sign releases with your own keystore, add these GitHub repository secrets:
   - `KEYSTORE_BASE64`: base64-encoded `.jks` / `.keystore` file (`base64 -w0 release.jks`)
   - `KEYSTORE_PASSWORD`: keystore password
