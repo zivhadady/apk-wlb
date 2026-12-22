@@ -10,7 +10,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.wlb.balance.hours"
+        applicationId = "com.wlb.balance"
         minSdk = 26
         targetSdk = 35
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull()
