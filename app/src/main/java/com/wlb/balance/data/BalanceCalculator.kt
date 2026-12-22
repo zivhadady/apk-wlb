@@ -66,6 +66,21 @@ data class MonthSummary(
     val balance: Int get() = carryIn + difference
 }
 
+/**
+ * All-time balance across only the days where completed shifts were actually put in.
+ * Never counts unlogged calendar days from the start of a month or year.
+ */
+data class CareerSummary(
+    val loggedDays: Int,
+    val loggedWorkDays: Int,
+    val offDaysLogged: Int,
+    val workedMinutes: Int,
+    val expectedMinutes: Int,
+    val breakMinutes: Int,
+) {
+    val balanceMinutes: Int get() = workedMinutes - expectedMinutes
+}
+
 enum class BalanceLevel(private val en: String, private val he: String) {
     BALANCED("Balanced", "מאוזן"),
     WATCH("Watch out", "שימו לב"),
@@ -319,6 +334,36 @@ object BalanceCalculator {
             else -> tr("Light day", "יום קל")
         }
         return DayScore(date, worked, score, label, hours, breaks, energy, evening, penalty, overUnder)
+    }
+
+    /**
+     * All-time time put in vs time that should have been put in, counting ONLY the distinct days
+     * on which the user actually logged completed shifts (ignoring any unlogged calendar days).
+     * Shifts logged on non-work days or marked days off expect 0 minutes, so all their hours count as extra.
+     */
+    fun careerSummary(
+        sessions: List<WorkSession>,
+        settings: Settings,
+        zone: ZoneId,
+        absences: List<Absence> = emptyList(),
+    ): CareerSummary {
+        val completed = sessions.filter { it.end != null }
+        if (completed.isEmpty()) return CareerSummary(0, 0, 0, 0, 0, 0)
+        val absenceDates = absences.map { it.date }.toSet()
+        val dates = completed.map { startDate(it.start, zone) }.toSet()
+        val workDaysLogged = dates.count { it.dayOfWeek in settings.workDays && it !in absenceDates }
+        val offDaysLogged = dates.size - workDaysLogged
+        val workedMinutes = (completed.sumOf { it.workedMillis } / MINUTE).toInt()
+        val breakMinutes = (completed.sumOf { it.takenBreakMillis } / MINUTE).toInt()
+        val expectedMinutes = workDaysLogged * settings.dailyGoalMinutes
+        return CareerSummary(
+            loggedDays = dates.size,
+            loggedWorkDays = workDaysLogged,
+            offDaysLogged = offDaysLogged,
+            workedMinutes = workedMinutes,
+            expectedMinutes = expectedMinutes,
+            breakMinutes = breakMinutes,
+        )
     }
 
     /** Summary for a single calendar [month] with no prior carry-in (used when no history exists yet). */

@@ -6,10 +6,8 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,7 +22,6 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -37,29 +34,23 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.wlb.balance.data.AbsenceType
 import com.wlb.balance.data.AppData
 import com.wlb.balance.data.BalanceCalculator
 import com.wlb.balance.data.BalanceCalculator.formatMinutes
-import com.wlb.balance.data.MonthSummary
 import com.wlb.balance.data.Repository
-import com.wlb.balance.data.WorkSession
 import com.wlb.balance.data.tr
 import java.time.Instant
 import java.time.LocalDate
-import java.time.YearMonth
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-private val monthFmt get() = DateTimeFormatter.ofPattern("MMMM yyyy")
-private val shortMonthFmt get() = DateTimeFormatter.ofPattern("MMM yyyy")
-private val dayFmt get() = DateTimeFormatter.ofPattern("EEE d MMM")
+private val dayFmt get() = DateTimeFormatter.ofPattern("EEE d MMM yyyy")
 
-/** "+12h" for overtime, "−3h 30m" for under-time, "0m" when even. */
+/** "+5h" for extra hours, "−5h" for missing hours, "0m" when even. */
 fun signedMinutes(m: Int): String = when {
     m > 0 -> "\u200E+" + formatMinutes(m)
     m < 0 -> "\u200E−" + formatMinutes(-m)
@@ -68,7 +59,7 @@ fun signedMinutes(m: Int): String = when {
 
 private fun balanceColor(m: Int): Color = when {
     m > 0 -> GoodColor
-    m < 0 -> WatchColor
+    m < 0 -> BadColor
     else -> Color.Unspecified
 }
 
@@ -76,36 +67,13 @@ private fun balanceColor(m: Int): Color = when {
 @Composable
 fun SummaryScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier: Modifier = Modifier) {
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
     val s = data.settings
     var addingType by remember { mutableStateOf<AbsenceType?>(null) }
 
-    val now = System.currentTimeMillis()
-    val allSessions = data.active?.let { a ->
-        data.sessions + WorkSession(
-            id = -1,
-            start = a.start,
-            end = now,
-            breakMillis = a.breakMillis(now),
-            breakCount = a.breakCount,
-            manual = a.manual,
-            paidBreakMillis = a.paidBreakMillis,
-            creditMillis = a.creditMillis,
-        )
-    } ?: data.sessions
-
-    val months = BalanceCalculator.monthSummaries(today, allSessions, s, zone, data.absences)
-    val current = months.lastOrNull()?.takeIf { it.isCurrent }
-        ?: BalanceCalculator.emptyMonthSummary(YearMonth.from(today), s, data.absences)
-    val pastMonths = months.filterNot { it.isCurrent }.reversed()
-
-    val left = current.effectiveTarget - current.workedMinutes
-    val progress = if (current.effectiveTarget > 0) (current.workedMinutes.toFloat() / current.effectiveTarget).coerceIn(0f, 1f) else 0f
-    val statusColor = when {
-        left < 0 -> GoodColor
-        left == 0 -> GoodColor
-        else -> MaterialTheme.colorScheme.primary
-    }
+    val summary = BalanceCalculator.careerSummary(data.sessions, s, zone, data.absences)
+    val diff = summary.balanceMinutes
+    val accent = balanceColor(diff)
+    val tint = (if (accent == Color.Unspecified) MaterialTheme.colorScheme.primary else accent).copy(alpha = 0.12f)
 
     LazyColumn(
         modifier.fillMaxSize(),
@@ -113,68 +81,58 @@ fun SummaryScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifi
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         item {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
+            Column {
                 Text(
                     tr("Summary", "סיכום"),
                     style = MaterialTheme.typography.headlineMedium,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.weight(1f),
                 )
-                Text(today.format(monthFmt), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(
+                    tr("Across only the days you put in", "מחושב רק לפי הימים שהזנתם"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
 
-        // Compact single card for this month
+        // All-time career balance across logged days only
         item {
-            Card {
-                Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            formatMinutes(current.workedMinutes) + " / " + formatMinutes(current.effectiveTarget),
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Text(
-                            when {
-                                left > 0 -> tr("${formatMinutes(left)} left", "נשארו ${formatMinutes(left)}")
-                                left < 0 -> signedMinutes(-left)
-                                else -> tr("Done", "הושלם")
-                            },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = statusColor,
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth().height(8.dp),
-                        color = statusColor,
-                        trackColor = MaterialTheme.colorScheme.surfaceVariant,
-                        strokeCap = StrokeCap.Round,
-                        gapSize = 0.dp,
-                        drawStopIndicator = {},
+            Card(colors = CardDefaults.cardColors(containerColor = tint)) {
+                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(tr("Total balance", "מאזן כולל"), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        signedMinutes(diff),
+                        style = MaterialTheme.typography.displayMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = accent,
                     )
                     HorizontalDivider()
                     SummaryLine(
-                        tr("Target (${current.netWorkDays}×${formatMinutes(s.dailyGoalMinutes)})", "יעד (${current.netWorkDays}×${formatMinutes(s.dailyGoalMinutes)})"),
-                        formatMinutes(current.target),
+                        tr("Time put in", "זמן שהוזן"),
+                        formatMinutes(summary.workedMinutes),
+                        bold = true,
                     )
-                    if (current.absenceDays > 0) {
+                    SummaryLine(
+                        tr(
+                            "Should have put in (${summary.loggedWorkDays}×${formatMinutes(s.dailyGoalMinutes)})",
+                            "זמן נדרש (${summary.loggedWorkDays}×${formatMinutes(s.dailyGoalMinutes)})",
+                        ),
+                        formatMinutes(summary.expectedMinutes),
+                    )
+                    if (summary.offDaysLogged > 0) {
                         SummaryLine(
-                            tr("Days off (${current.absenceDays})", "ימי היעדרות (${current.absenceDays})"),
-                            "\u200E−" + formatMinutes(current.absenceMinutes),
+                            tr("Non-work days logged", "ימי מנוחה שהוזנו"),
+                            "${summary.offDaysLogged}",
                         )
                     }
-                    if (current.carryIn != 0) {
-                        SummaryLine(
-                            tr("Prev. balance", "מאזן קודם"),
-                            signedMinutes(current.carryIn),
-                            color = balanceColor(current.carryIn),
-                        )
+                    if (summary.breakMinutes > 0) {
+                        SummaryLine(tr("Break time", "הפסקות"), formatMinutes(summary.breakMinutes))
                     }
-                    if (current.breakMinutes > 0) {
-                        SummaryLine(tr("Break time", "הפסקות"), formatMinutes(current.breakMinutes))
+                    if (data.active != null) {
+                        Text(
+                            tr("Running shift will be added once stopped.", "המשמרת הפעילה תתווסף בסיומה."),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }
@@ -205,32 +163,6 @@ fun SummaryScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifi
                 )
                 IconButton(onClick = { repo.removeAbsence(a.date); onChanged() }) {
                     Icon(Icons.Outlined.Delete, contentDescription = tr("Remove", "הסרה"))
-                }
-            }
-        }
-
-        // Compact 1-row-per-month history
-        if (pastMonths.isNotEmpty()) {
-            item { Text(tr("Past months", "חודשים קודמים"), style = MaterialTheme.typography.titleMedium) }
-            items(pastMonths, key = { "m-" + it.month }) { m ->
-                Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)) {
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(m.month.format(shortMonthFmt), fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-                        Text(
-                            "${formatMinutes(m.workedMinutes)} / ${formatMinutes(m.target)}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(end = 12.dp),
-                        )
-                        Text(
-                            signedMinutes(m.difference),
-                            fontWeight = FontWeight.SemiBold,
-                            color = balanceColor(m.difference),
-                        )
-                    }
                 }
             }
         }

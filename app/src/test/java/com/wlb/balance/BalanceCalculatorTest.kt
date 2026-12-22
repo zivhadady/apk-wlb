@@ -232,4 +232,48 @@ class BalanceCalculatorTest {
         val editedEarlier = active.copy(start = monday.atTime(8, 0).toInstant(zone).toEpochMilli())
         assertEquals(300L, editedEarlier.workedMillis(now) / 60_000)
     }
+
+    @Test fun careerSummaryCountsOnlyLoggedDaysAcrossAllTime() {
+        val nineHourSettings = Settings(dailyGoalMinutes = 9 * 60) // Mon–Fri, 9h/day
+        // Put in 3 scattered work days across different months/years (ignoring all unlogged days!):
+        // - Mon 12 Jan 2026: 11h (+2h)
+        // - Wed 20 May 2026: two shifts (4h + 6h = 10h, still 1 day -> +1h)
+        // - Thu 17 Dec 2026: 11h (+2h)
+        // Total worked = 32h, expected = 3 * 9h = 27h -> balance = +5h (300 min)
+        val sessionsPlus5 = listOf(
+            session(LocalDate.of(2026, 1, 12), 8, 19, breakMin = 0),
+            session(LocalDate.of(2026, 5, 20), 8, 12, breakMin = 0),
+            session(LocalDate.of(2026, 5, 20), 13, 19, breakMin = 0),
+            session(LocalDate.of(2026, 12, 17), 8, 19, breakMin = 0),
+        )
+        val plus = BalanceCalculator.careerSummary(sessionsPlus5, nineHourSettings, zone)
+        assertEquals(3, plus.loggedWorkDays)
+        assertEquals(32 * 60, plus.workedMinutes)
+        assertEquals(27 * 60, plus.expectedMinutes)
+        assertEquals(5 * 60, plus.balanceMinutes)
+
+        // Now 2 work days where 5h less was worked in total: 7h + 6h = 13h vs 18h expected -> -5h (-300 min)
+        val sessionsMinus5 = listOf(
+            session(LocalDate.of(2026, 3, 2), 9, 16, breakMin = 0),
+            session(LocalDate.of(2026, 12, 14), 9, 15, breakMin = 0),
+            // An unfinished open shift (end == null) on another day must NOT count yet
+            WorkSession(id = 99, start = LocalDate.of(2026, 12, 15).atTime(9, 0).toInstant(zone).toEpochMilli(), end = null),
+        )
+        val minus = BalanceCalculator.careerSummary(sessionsMinus5, nineHourSettings, zone)
+        assertEquals(2, minus.loggedWorkDays)
+        assertEquals(13 * 60, minus.workedMinutes)
+        assertEquals(18 * 60, minus.expectedMinutes)
+        assertEquals(-5 * 60, minus.balanceMinutes)
+
+        // Working 3h on a Saturday (non-work day) adds +3h with 0h expected
+        val sat = LocalDate.of(2026, 12, 19)
+        val withWeekend = BalanceCalculator.careerSummary(
+            sessionsMinus5 + session(sat, 10, 13, breakMin = 0),
+            nineHourSettings,
+            zone,
+        )
+        assertEquals(2, withWeekend.loggedWorkDays)
+        assertEquals(1, withWeekend.offDaysLogged)
+        assertEquals(-2 * 60, withWeekend.balanceMinutes)
+    }
 }

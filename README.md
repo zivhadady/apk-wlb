@@ -12,7 +12,7 @@ Track your working time and see whether your work and life stay in balance.
 - **Live notification**: shows a running timer with Break, Resume and Stop buttons, so you can track time without opening the app.
 - **Nudges**: reminds you to take a break after a set amount of focused time, and tells you when you reach your daily goal.
 - **Insights**: monthly balance score (0–100), full-month daily hours chart (work days, non-work days, overtime), total break time, average per active day, and concise tips.
-- **Summary**: compact monthly progress card, days off (sick, vacation, holiday), and 1-line past-month history.
+- **Summary**: all-time balance (`+Xh` / `−Xh`) comparing total time put in vs time expected across *only* the days you actually logged (never counting unlogged days from the start of a month or year), plus days off.
 - **Settings**: hours per work day, work days (automatically calculates weekly & monthly targets), default break length, break reminder interval, and notifications.
 - All data stays on the device in a single JSON file. It needs no account and no internet connection.
 
