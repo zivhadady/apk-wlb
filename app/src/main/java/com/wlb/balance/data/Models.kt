@@ -3,13 +3,13 @@ package com.wlb.balance.data
 import java.time.DayOfWeek
 import java.time.LocalDate
 
-/** A finished block of work. Times are epoch millis. */
+/** A block of work. [end] is null when the end time was left empty to fill in later. Times are epoch millis. */
 data class WorkSession(
     val id: Long,
     val start: Long,
-    val end: Long,
-    val breakMillis: Long,
-    val breakCount: Int,
+    val end: Long? = null,
+    val breakMillis: Long = 0,
+    val breakCount: Int = 0,
     val energy: Int? = null, // 1 (drained) .. 5 (great), asked when a session ends
     /** True when the user typed the hours in instead of tracking them live. */
     val manual: Boolean = false,
@@ -18,7 +18,7 @@ data class WorkSession(
     /** Manual entries: a break that was skipped, credited as extra work on top of the shift. */
     val creditMillis: Long = 0,
 ) {
-    val workedMillis: Long get() = (end - start - breakMillis + creditMillis).coerceAtLeast(0)
+    val workedMillis: Long get() = if (end == null) 0L else (end - start - breakMillis + creditMillis).coerceAtLeast(0)
 }
 
 /** The session that is currently running, if any. */
@@ -29,12 +29,15 @@ data class ActiveSession(
     val breakCount: Int = 0,
     /** When the user last started (or resumed) focused work — used for break reminders. */
     val focusSince: Long = start,
+    val manual: Boolean = false,
+    val paidBreakMillis: Long = 0,
+    val creditMillis: Long = 0,
 ) {
     val onBreak: Boolean get() = breakStart != null
 
     fun workedMillis(now: Long): Long {
         val currentBreak = breakStart?.let { now - it } ?: 0
-        return (now - start - breakMillis - currentBreak).coerceAtLeast(0)
+        return (now - start - breakMillis - currentBreak + creditMillis).coerceAtLeast(0)
     }
 
     fun breakMillis(now: Long): Long = breakMillis + (breakStart?.let { now - it } ?: 0)

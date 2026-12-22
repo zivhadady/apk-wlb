@@ -1,5 +1,6 @@
 package com.wlb.balance.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -15,6 +16,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.Lightbulb
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -23,6 +25,10 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
@@ -31,6 +37,7 @@ import com.wlb.balance.data.AppData
 import com.wlb.balance.data.BalanceCalculator
 import com.wlb.balance.data.BalanceCalculator.formatMinutes
 import com.wlb.balance.data.Repository
+import com.wlb.balance.data.WorkSession
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -40,11 +47,18 @@ private val dayFmt = DateTimeFormatter.ofPattern("EEE d MMM")
 private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
 
 @Composable
-fun InsightsScreen(data: AppData, repo: Repository, modifier: Modifier = Modifier) {
+fun InsightsScreen(
+    data: AppData,
+    repo: Repository,
+    onChanged: () -> Unit = {},
+    modifier: Modifier = Modifier,
+) {
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
     val week = BalanceCalculator.weekSummary(today, data.sessions, data.settings, zone)
     val history = data.sessions.sortedByDescending { it.start }
+    var editingSession by remember { mutableStateOf<WorkSession?>(null) }
+    var editingActive by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier.fillMaxSize(),
@@ -128,31 +142,106 @@ fun InsightsScreen(data: AppData, repo: Repository, modifier: Modifier = Modifie
                 }
             }
         }
-        if (history.isNotEmpty()) {
+        item { DayScoreCard(BalanceCalculator.dayScore(today, data.sessions, data.settings, zone, data.absences)) }
+        if (history.isNotEmpty() || data.active != null) {
             item { Text("History", style = MaterialTheme.typography.titleMedium) }
+            data.active?.let { active ->
+                item(key = "active-session") {
+                    val start = Instant.ofEpochMilli(active.start).atZone(zone)
+                    val now = System.currentTimeMillis()
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clickable { editingActive = true },
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("${start.format(dayFmt)} · ${start.format(timeFmt)}–now")
+                            Text(
+                                "Running · tap to edit",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        Text(formatMinutes((active.workedMillis(now) / 60_000).toInt()), fontWeight = FontWeight.SemiBold)
+                        IconButton(onClick = { editingActive = true }) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Edit running session")
+                        }
+                    }
+                }
+            }
             items(history, key = { it.id }) { s ->
                 val start = Instant.ofEpochMilli(s.start).atZone(zone)
-                val end = Instant.ofEpochMilli(s.end).atZone(zone)
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                val endLabel = s.end?.let { Instant.ofEpochMilli(it).atZone(zone).format(timeFmt) } ?: "—"
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { editingSession = s },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Column(Modifier.weight(1f)) {
-                        Text("${start.format(dayFmt)} · ${start.format(timeFmt)}–${end.format(timeFmt)}")
+                        Text("${start.format(dayFmt)} · ${start.format(timeFmt)}–$endLabel")
                         Text(
-                            listOfNotNull(
-                                if (s.manual) manualLabel(s)
-                                else "${formatMinutes((s.breakMillis / 60_000).toInt())} break",
-                                s.energy?.let { "energy: ${EnergyLabels[it - 1]}" },
-                            ).joinToString(" · "),
+                            if (s.end == null) {
+                                "End time empty · tap to edit"
+                            } else {
+                                listOfNotNull(
+                                    if (s.manual) manualLabel(s)
+                                    else "${formatMinutes((s.breakMillis / 60_000).toInt())} break",
+                                    s.energy?.let { "energy: ${EnergyLabels[it - 1]}" },
+                                ).joinToString(" · ")
+                            },
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            color = if (s.end == null) WatchColor else MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
-                    Text(formatMinutes((s.workedMillis / 60_000).toInt()), fontWeight = FontWeight.SemiBold)
-                    IconButton(onClick = { repo.deleteSession(s.id) }) {
+                    Text(
+                        if (s.end != null) formatMinutes((s.workedMillis / 60_000).toInt()) else "Open",
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    IconButton(onClick = { editingSession = s }) {
+                        Icon(Icons.Outlined.Edit, contentDescription = "Edit session")
+                    }
+                    IconButton(onClick = { repo.deleteSession(s.id); onChanged() }) {
                         Icon(Icons.Outlined.Delete, contentDescription = "Delete session")
                     }
                 }
             }
         }
+    }
+
+    editingSession?.let { s ->
+        EditSessionDialog(
+            session = s,
+            defaultBreakMinutes = data.settings.manualBreakMinutes,
+            hasActiveSession = data.active != null,
+            onDismiss = { editingSession = null },
+            onDelete = {
+                repo.deleteSession(s.id)
+                onChanged()
+                editingSession = null
+            },
+            onSave = { res ->
+                repo.updateSession(s.id, res.start, res.end, res.breakMillis, res.manual, res.tookBreak, res.runTimer)
+                onChanged()
+                editingSession = null
+            },
+        )
+    }
+
+    val active = data.active
+    if (editingActive && active != null) {
+        EditActiveSessionDialog(
+            active = active,
+            defaultBreakMinutes = data.settings.manualBreakMinutes,
+            onDismiss = { editingActive = false },
+            onDelete = {
+                repo.cancelActiveSession()
+                onChanged()
+                editingActive = false
+            },
+            onSave = { res ->
+                repo.updateActiveSession(res.start, res.end, res.breakMillis, res.manual, res.tookBreak, res.runTimer)
+                onChanged()
+                editingActive = false
+            },
+        )
     }
 }
 

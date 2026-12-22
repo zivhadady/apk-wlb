@@ -1,16 +1,23 @@
 package com.wlb.balance.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
@@ -18,6 +25,7 @@ import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.SelectableDates
@@ -38,7 +46,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.wlb.balance.data.ActiveSession
 import com.wlb.balance.data.BalanceCalculator.formatMinutes
+import com.wlb.balance.data.WorkSession
+import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
@@ -49,84 +60,296 @@ import java.time.format.DateTimeFormatter
 private val dateFmt = DateTimeFormatter.ofPattern("EEE, d MMM yyyy")
 private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
 
+data class SessionFormResult(
+    val start: Long,
+    val end: Long?,
+    val breakMillis: Long,
+    val manual: Boolean,
+    val tookBreak: Boolean,
+    val runTimer: Boolean,
+)
+
+/** Dialog for editing a saved [WorkSession] (including clearing its end time). */
+@Composable
+fun EditSessionDialog(
+    session: WorkSession,
+    defaultBreakMinutes: Int,
+    hasActiveSession: Boolean,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit,
+    onSave: (SessionFormResult) -> Unit,
+) {
+    val breakMin = if (session.manual) {
+        val raw = ((session.paidBreakMillis.takeIf { it > 0 } ?: session.creditMillis) / 60_000).toInt()
+        if (raw > 0) raw else if (session.paidBreakMillis == 0L && session.creditMillis == 0L) 0 else defaultBreakMinutes
+    } else {
+        (session.breakMillis / 60_000).toInt()
+    }
+    SessionDialog(
+        title = "Edit time",
+        confirmLabel = "Save",
+        initialStart = session.start,
+        initialEnd = session.end,
+        isManual = session.manual,
+        initialBreakMinutes = breakMin,
+        initialTookBreak = session.creditMillis == 0L,
+        isEditingActive = false,
+        hasOtherActive = hasActiveSession,
+        onDismiss = onDismiss,
+        onDelete = onDelete,
+        onSave = onSave,
+    )
+}
+
+/** Dialog for editing the currently running [ActiveSession] (start time, breaks, or setting an end time). */
+@Composable
+fun EditActiveSessionDialog(
+    active: ActiveSession,
+    defaultBreakMinutes: Int,
+    onDismiss: () -> Unit,
+    onDelete: () -> Unit,
+    onSave: (SessionFormResult) -> Unit,
+) {
+    val now = System.currentTimeMillis()
+    val breakMin = if (active.manual) {
+        val raw = ((active.paidBreakMillis.takeIf { it > 0 } ?: active.creditMillis) / 60_000).toInt()
+        if (raw > 0) raw else if (active.paidBreakMillis == 0L && active.creditMillis == 0L) 0 else defaultBreakMinutes
+    } else {
+        (active.breakMillis(now) / 60_000).toInt()
+    }
+    SessionDialog(
+        title = "Edit running session",
+        confirmLabel = "Save",
+        initialStart = active.start,
+        initialEnd = null,
+        isManual = active.manual,
+        initialBreakMinutes = breakMin,
+        initialTookBreak = active.creditMillis == 0L,
+        isEditingActive = true,
+        hasOtherActive = false,
+        onDismiss = onDismiss,
+        onDelete = onDelete,
+        onSave = onSave,
+    )
+}
+
 /**
- * Lets the user log hours they worked without the timer: pick a day, a start and an end time,
- * and whether they took their break. Breaks are paid, so with a break the whole span counts;
- * a skipped break is added on top (09:00–18:00 = 9h, or 10h with a skipped 1h break). An end time earlier than the start means the shift ran past midnight.
- * [onAdd] receives start and end (epoch millis) and the break length (millis).
+ * Shared form for adding or editing a work session.
+ * Pick a day, a start time, and an optional end time (leave empty if still working or unknown).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddHoursDialog(
-    defaultBreakMinutes: Int,
+fun SessionDialog(
+    title: String,
+    confirmLabel: String,
+    initialStart: Long?,
+    initialEnd: Long?,
+    isManual: Boolean,
+    initialBreakMinutes: Int,
+    initialTookBreak: Boolean,
+    isEditingActive: Boolean,
+    hasOtherActive: Boolean,
     onDismiss: () -> Unit,
-    onAdd: (start: Long, end: Long, breakMillis: Long, tookBreak: Boolean) -> Unit,
+    onDelete: (() -> Unit)?,
+    onSave: (SessionFormResult) -> Unit,
 ) {
     val zone = ZoneId.systemDefault()
     val today = LocalDate.now(zone)
-    var date by remember { mutableStateOf(today) }
-    var startTime by remember { mutableStateOf(LocalTime.of(9, 0)) }
-    var endTime by remember { mutableStateOf(LocalTime.of(17, 0)) }
-    var tookBreak by remember { mutableStateOf(true) }
-    var breakMin by remember { mutableIntStateOf(defaultBreakMinutes.coerceAtLeast(15)) }
+    val nowTime = LocalTime.now(zone).withSecond(0).withNano(0)
+
+    val initDate = remember(initialStart) {
+        initialStart?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate() } ?: today
+    }
+    val initStartTime = remember(initialStart) {
+        initialStart?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime().withSecond(0).withNano(0) }
+            ?: if (nowTime.isBefore(LocalTime.of(9, 0))) nowTime else LocalTime.of(9, 0)
+    }
+    val initEndTime = remember(initialStart, initialEnd) {
+        when {
+            initialStart != null -> initialEnd?.let {
+                Instant.ofEpochMilli(it).atZone(zone).toLocalTime().withSecond(0).withNano(0)
+            }
+            nowTime.isBefore(LocalTime.of(17, 0)) -> null
+            else -> LocalTime.of(17, 0)
+        }
+    }
+
+    var date by remember { mutableStateOf(initDate) }
+    var startTime by remember { mutableStateOf(initStartTime) }
+    var endTime by remember { mutableStateOf<LocalTime?>(initEndTime) }
+    var tookBreak by remember { mutableStateOf(initialTookBreak) }
+    var breakMin by remember { mutableIntStateOf(initialBreakMinutes.coerceIn(0, 4 * 60)) }
+    var runTimerPref by remember { mutableStateOf(isEditingActive || initDate == today) }
     var pickDate by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<TimeField?>(null) }
 
+    val freshNow = System.currentTimeMillis()
     val start = date.atTime(startTime).atZone(zone)
-    val overnight = !endTime.isAfter(startTime)
-    val end = (if (overnight) date.plusDays(1) else date).atTime(endTime).atZone(zone)
-    val spanMin = java.time.Duration.between(start, end).toMinutes().toInt()
-    // Breaks are paid: a taken break still counts as work, a skipped one is added on top.
-    val workedMin = spanMin + if (tookBreak) 0 else breakMin
-    val error = if (end.toInstant().toEpochMilli() > System.currentTimeMillis()) "The end time is in the future." else null
+    val startMillis = start.toInstant().toEpochMilli()
+
+    val overnight = endTime != null && !endTime!!.isAfter(startTime)
+    val endZdt = endTime?.let { (if (overnight) date.plusDays(1) else date).atTime(it).atZone(zone) }
+    val endMillis = endZdt?.toInstant()?.toEpochMilli()
+
+    val canRunTimer = !hasOtherActive && startMillis <= freshNow && (freshNow - startMillis) < 24 * 3_600_000L
+    val effectiveRunTimer = endTime == null && canRunTimer && runTimerPref
+
+    val error = when {
+        endMillis == null && startMillis > freshNow -> "The start time is in the future."
+        else -> null
+    }
+
+    val spanMin = if (endZdt != null) Duration.between(start, endZdt).toMinutes().toInt() else 0
+    val workedMin = if (isManual) {
+        spanMin + if (tookBreak) 0 else breakMin
+    } else {
+        (spanMin - breakMin).coerceAtLeast(0)
+    }
+
+    val stepSize = if (isManual) 15 else 5
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Add hours") },
+        title = { Text(title) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 LabeledButton("Day", date.format(dateFmt)) { pickDate = true }
                 LabeledButton("Start", startTime.format(timeFmt)) { editing = TimeField.START }
-                LabeledButton("End", endTime.format(timeFmt) + if (overnight) " (+1 day)" else "") {
-                    editing = TimeField.END
-                }
-                Row(
-                    Modifier.fillMaxWidth().toggleable(
-                        value = tookBreak, role = Role.Switch, onValueChange = { tookBreak = it },
-                    ),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("Took my break")
-                        Text(
-                            if (tookBreak) "Paid break, counts as work" else "Skipped, +${formatMinutes(breakMin)} added to work",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("End", modifier = Modifier.weight(1f))
+                    if (endTime != null) {
+                        OutlinedButton(onClick = { editing = TimeField.END }) {
+                            Text(endTime!!.format(timeFmt) + if (overnight) " (+1 day)" else "")
+                        }
+                        IconButton(onClick = { endTime = null }) {
+                            Icon(Icons.Filled.Close, contentDescription = "Leave end time empty")
+                        }
+                    } else {
+                        OutlinedButton(onClick = { editing = TimeField.END }) {
+                            Text("Empty · set end")
+                        }
                     }
-                    Switch(checked = tookBreak, onCheckedChange = null)
                 }
+
+                if (endTime == null && canRunTimer) {
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(
+                            value = runTimerPref, role = Role.Switch, onValueChange = { runTimerPref = it },
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Keep timer running")
+                            Text(
+                                if (runTimerPref) "Counts live from ${startTime.format(timeFmt)} until you stop"
+                                else "Save with end time empty to fill in later",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = runTimerPref, onCheckedChange = null)
+                    }
+                }
+
+                if (isManual) {
+                    Row(
+                        Modifier.fillMaxWidth().toggleable(
+                            value = tookBreak, role = Role.Switch, onValueChange = { tookBreak = it },
+                        ),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Took my break")
+                            Text(
+                                when {
+                                    breakMin == 0 -> "No break"
+                                    tookBreak -> "Paid break, counts as work"
+                                    else -> "Skipped, +${formatMinutes(breakMin)} added to work"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Switch(checked = tookBreak, onCheckedChange = null)
+                    }
+                }
+
                 Stepper(
-                    "Break length", formatMinutes(breakMin),
-                    onMinus = { breakMin = (breakMin - 15).coerceAtLeast(15) },
-                    onPlus = { breakMin = (breakMin + 15).coerceAtMost(4 * 60) },
+                    label = if (isManual) "Break length" else "Break time",
+                    value = formatMinutes(breakMin),
+                    onMinus = { breakMin = (breakMin - stepSize).coerceAtLeast(0) },
+                    onPlus = { breakMin = (breakMin + stepSize).coerceAtMost(4 * 60) },
                 )
+
                 Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
                     Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                        Text("Worked", color = MaterialTheme.colorScheme.onPrimaryContainer)
-                        Text(
-                            if (error == null) formatMinutes(workedMin) else "—",
-                            style = MaterialTheme.typography.headlineSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
-                        Text(
-                            error ?: (formatMinutes(spanMin) + " shift" +
-                                if (tookBreak) " incl. ${formatMinutes(breakMin)} paid break"
-                                else " + ${formatMinutes(breakMin)} skipped break"),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = if (error != null) BadColor else MaterialTheme.colorScheme.onPrimaryContainer,
-                        )
+                        if (endTime != null) {
+                            Text("Worked", color = MaterialTheme.colorScheme.onPrimaryContainer)
+                            Text(
+                                if (error == null) formatMinutes(workedMin) else "—",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            val detail = when {
+                                error != null -> error
+                                isManual -> formatMinutes(spanMin) + " shift" + when {
+                                    breakMin == 0 -> " · no break"
+                                    tookBreak -> " incl. ${formatMinutes(breakMin)} paid break"
+                                    else -> " + ${formatMinutes(breakMin)} skipped break"
+                                }
+                                else -> formatMinutes(spanMin) + " span" +
+                                    if (breakMin > 0) " − ${formatMinutes(breakMin)} break" else " · no break"
+                            }
+                            Text(
+                                detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (error != null) BadColor else MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        } else {
+                            val soFarMillis = (
+                                freshNow - startMillis -
+                                    (if (isManual) 0L else breakMin * 60_000L) +
+                                    (if (isManual && !tookBreak) breakMin * 60_000L else 0L)
+                                ).coerceAtLeast(0L)
+                            Text(
+                                if (effectiveRunTimer) "Running" else "End time empty",
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                when {
+                                    error != null -> "—"
+                                    effectiveRunTimer -> "${formatMinutes((soFarMillis / 60_000).toInt())} so far"
+                                    else -> "Open"
+                                },
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                            Text(
+                                when {
+                                    error != null -> error
+                                    effectiveRunTimer -> "Started ${startTime.format(timeFmt)} · timer stays active"
+                                    else -> "Started ${startTime.format(timeFmt)} · edit later to set end time"
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (error != null) BadColor else MaterialTheme.colorScheme.onPrimaryContainer,
+                            )
+                        }
+                    }
+                }
+
+                if (onDelete != null) {
+                    TextButton(
+                        onClick = onDelete,
+                        colors = ButtonDefaults.textButtonColors(contentColor = BadColor),
+                    ) {
+                        Icon(Icons.Outlined.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(if (isEditingActive) "Discard running session" else "Delete session")
                     }
                 }
             }
@@ -135,9 +358,18 @@ fun AddHoursDialog(
             TextButton(
                 enabled = error == null,
                 onClick = {
-                    onAdd(start.toInstant().toEpochMilli(), end.toInstant().toEpochMilli(), breakMin * 60_000L, tookBreak)
+                    onSave(
+                        SessionFormResult(
+                            start = startMillis,
+                            end = endMillis,
+                            breakMillis = breakMin * 60_000L,
+                            manual = isManual,
+                            tookBreak = tookBreak,
+                            runTimer = effectiveRunTimer,
+                        ),
+                    )
                 },
-            ) { Text("Add") }
+            ) { Text(confirmLabel) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
@@ -156,7 +388,9 @@ fun AddHoursDialog(
             confirmButton = {
                 TextButton(onClick = {
                     state.selectedDateMillis?.let {
-                        date = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                        val picked = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
+                        date = picked
+                        runTimerPref = isEditingActive || picked == today
                     }
                     pickDate = false
                 }) { Text("OK") }
@@ -166,7 +400,8 @@ fun AddHoursDialog(
     }
 
     editing?.let { field ->
-        val initial = if (field == TimeField.START) startTime else endTime
+        val defaultEnd = if (date == today && nowTime.isBefore(LocalTime.of(17, 0))) nowTime else LocalTime.of(17, 0)
+        val initial = if (field == TimeField.START) startTime else (endTime ?: defaultEnd)
         val state = rememberTimePickerState(initial.hour, initial.minute, is24Hour = true)
         AlertDialog(
             onDismissRequest = { editing = null },
@@ -179,7 +414,14 @@ fun AddHoursDialog(
                     editing = null
                 }) { Text("OK") }
             },
-            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancel") } },
+            dismissButton = {
+                Row {
+                    if (field == TimeField.END && endTime != null) {
+                        TextButton(onClick = { endTime = null; editing = null }) { Text("Leave empty") }
+                    }
+                    TextButton(onClick = { editing = null }) { Text("Cancel") }
+                }
+            },
         )
     }
 }

@@ -1,42 +1,50 @@
 package com.wlb.balance.ui
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Coffee
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.wlb.balance.data.AppData
 import com.wlb.balance.data.BalanceCalculator
@@ -51,10 +59,18 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val timeFmt = DateTimeFormatter.ofPattern("HH:mm")
-private val dateFmt = DateTimeFormatter.ofPattern("EEEE, d MMMM")
+private val dayFmt = DateTimeFormatter.ofPattern("EEE d")
+private val rangeFmt = DateTimeFormatter.ofPattern("d MMM")
 
 val EnergyLabels = listOf("Drained", "Low", "Okay", "Good", "Great")
 
+/** The sheet's running session is shown as a row with this id. */
+private const val RUNNING = -1L
+
+/** A tapped "In" or "Out" cell. [session] is null on an empty day. */
+private data class Cell(val date: LocalDate, val session: WorkSession?, val isEnd: Boolean)
+
+/** The first screen: the week as a spreadsheet of start and end times. */
 @Composable
 fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier: Modifier = Modifier) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -64,232 +80,295 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
             delay(1000)
         }
     }
-    var askEnergyFor by remember { mutableStateOf<Long?>(null) }
-    var addingHours by remember { mutableStateOf(false) }
+    var weekOffset by rememberSaveable { mutableIntStateOf(0) }
+    var cell by remember { mutableStateOf<Cell?>(null) }
+    var details by remember { mutableStateOf<WorkSession?>(null) }
 
     val zone = ZoneId.systemDefault()
-    val today = LocalDate.now(zone)
+    val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val settings = data.settings
-    val stats = BalanceCalculator.dayStats(today, data.sessions, settings, zone)
     val active = data.active
-    val activeWorked = active?.workedMillis(now) ?: 0L
-    val workedMillis = stats.workedMinutes * 60_000L + activeWorked
-    val goalMillis = settings.dailyGoalMinutes * 60_000L
-    val progress = workedMillis.toFloat() / goalMillis
-    val over = workedMillis > goalMillis
-
-    // Score today including the session that's still running.
-    val withActive = if (active == null) data.sessions else data.sessions + WorkSession(
-        id = -1, start = active.start, end = now,
-        breakMillis = active.breakMillis(now), breakCount = active.breakCount,
+    val activeMillis = active?.workedMillis(now) ?: 0L
+    val rows = data.sessions + listOfNotNull(
+        active?.let { WorkSession(id = RUNNING, start = it.start, manual = it.manual) },
     )
-    val todayScore = BalanceCalculator.dayScore(today, withActive, settings, zone, data.absences)
+    fun dateOf(s: WorkSession) = BalanceCalculator.startDate(s.start, zone)
+    fun millisOf(s: WorkSession) = if (s.id == RUNNING) activeMillis else s.workedMillis
+    fun minutesOn(days: List<LocalDate>) = (rows.filter { dateOf(it) in days }.sumOf { millisOf(it) } / 60_000).toInt()
 
-    val greeting = when (LocalTime.now().hour) {
-        in 5..11 -> "Good morning"
-        in 12..17 -> "Good afternoon"
-        else -> "Good evening"
-    }
+    val firstDay = BalanceCalculator.weekStart(today, settings.weekStart).plusWeeks(weekOffset.toLong())
+    val week = (0L..6L).map { firstDay.plusDays(it) }
 
-    Column(
-        modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(20.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Column(Modifier.fillMaxWidth()) {
-            Text(greeting, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
-            Text(today.format(dateFmt), color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-        data.absences.firstOrNull { it.date == today }?.let { a ->
-            Spacer(Modifier.height(12.dp))
-            AssistChip(onClick = {}, label = { Text("${a.type.label} today: enjoy your time off") })
-        }
-        Spacer(Modifier.height(24.dp))
-
-        ProgressRing(
-            progress = progress,
-            color = if (over) WatchColor else MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(240.dp),
+    Box(modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
+                .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 96.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text(
-                    formatClock(workedMillis),
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Medium,
+            Row(Modifier.fillMaxWidth()) {
+                Total("Today", minutesOn(listOf(today)), settings.dailyGoalMinutes, Modifier.weight(1f))
+                Total(
+                    if (weekOffset == 0) "This week" else "That week",
+                    minutesOn(week), settings.weeklyTargetMinutes, Modifier.weight(1f),
                 )
-                Text(
-                    "of ${formatMinutes(settings.dailyGoalMinutes)} goal",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                val ou = todayScore.overUnderMinutes
-                Text(
-                    BalanceCalculator.formatOverUnder(ou) + if (ou >= 0) " over" else " under",
-                    color = overUnderColor(ou),
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Spacer(Modifier.height(8.dp))
-                val status = when {
-                    active == null -> "Off the clock"
-                    active.onBreak -> "On break · ${formatClock(now - active.breakStart!!)}"
-                    else -> "Working"
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = { weekOffset-- }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = "Previous week")
                 }
-                AssistChip(onClick = {}, label = { Text(status) })
-            }
-        }
-        Spacer(Modifier.height(24.dp))
-
-        when {
-            active == null -> Button(
-                onClick = { repo.startWork(); onChanged() },
-                modifier = Modifier.fillMaxWidth().height(56.dp),
-            ) {
-                Icon(Icons.Filled.PlayArrow, null)
-                Spacer(Modifier.width(8.dp))
-                Text("Start work")
-            }
-            else -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (active.onBreak) {
-                    Button(
-                        onClick = { repo.endBreak(); onChanged() },
-                        modifier = Modifier.weight(1f).height(56.dp),
-                    ) { Icon(Icons.Filled.PlayArrow, null); Spacer(Modifier.width(6.dp)); Text("Resume") }
-                } else {
-                    FilledTonalButton(
-                        onClick = { repo.startBreak(); onChanged() },
-                        modifier = Modifier.weight(1f).height(56.dp),
-                    ) { Icon(Icons.Filled.Coffee, null); Spacer(Modifier.width(6.dp)); Text("Take a break") }
+                Text(
+                    "${week.first().format(rangeFmt)} – ${week.last().format(rangeFmt)}",
+                    modifier = Modifier.weight(1f).clickable { weekOffset = 0 },
+                    textAlign = TextAlign.Center,
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                IconButton(onClick = { weekOffset++ }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "Next week")
                 }
-                OutlinedButton(
-                    onClick = { askEnergyFor = repo.stopWork(); onChanged() },
-                    modifier = Modifier.weight(1f).height(56.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = BadColor),
-                ) { Icon(Icons.Filled.Stop, null); Spacer(Modifier.width(6.dp)); Text("Stop") }
             }
-        }
 
-        if (active != null && !active.onBreak && settings.breakEveryMinutes > 0) {
-            val focusMin = ((now - active.focusSince) / 60_000).toInt()
-            Spacer(Modifier.height(10.dp))
-            Text(
-                if (focusMin >= settings.breakEveryMinutes) "Focused for ${formatMinutes(focusMin)} — a short break is due."
-                else "Next break suggested in ${formatMinutes(settings.breakEveryMinutes - focusMin)}",
-                style = MaterialTheme.typography.bodySmall,
-                color = if (focusMin >= settings.breakEveryMinutes) BadColor else MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        if (over) {
-            Spacer(Modifier.height(10.dp))
-            Text(
-                "You're ${formatMinutes(((workedMillis - goalMillis) / 60_000).toInt())} past today's goal. Time to switch off?",
-                color = BadColor,
-                style = MaterialTheme.typography.bodyMedium,
-            )
-        }
-
-        Spacer(Modifier.height(24.dp))
-        val breakMin = stats.breakMinutes + ((active?.breakMillis(now) ?: 0) / 60_000).toInt()
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            StatCard("Break time", formatMinutes(breakMin), Modifier.weight(1f))
-            StatCard("Sessions", "${stats.sessions + if (active != null) 1 else 0}", Modifier.weight(1f))
-            StatCard(
-                "After ${settings.eveningCutoffHour}:00", formatMinutes(stats.lateMinutes), Modifier.weight(1f),
-                valueColor = if (stats.lateMinutes > 0) BadColor else androidx.compose.ui.graphics.Color.Unspecified,
-            )
-        }
-
-        Spacer(Modifier.height(16.dp))
-        DayScoreCard(todayScore)
-
-        val activeMin = (activeWorked / 60_000).toInt()
-        if (settings.weeklyTargetMinutes > 0 || settings.monthlyTargetMinutes > 0) {
-            Spacer(Modifier.height(16.dp))
-            AppTargetsCard(data, today, zone, activeMin)
-        }
-
-        val todaySessions = data.sessions
-            .filter { BalanceCalculator.startDate(it.start, zone) == today }
-            .sortedByDescending { it.start }
-        Spacer(Modifier.height(24.dp))
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("Today's log", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = { addingHours = true }) {
-                Icon(Icons.Filled.Add, null, Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Add hours")
+            Column {
+                val header = MaterialTheme.colorScheme.surfaceVariant
+                Row {
+                    listOf("Day", "In", "Out", "Hours").forEach { SheetCell(it, background = header, bold = true) }
+                }
+                week.forEach { date ->
+                    val workDay = date.dayOfWeek in settings.workDays
+                    val background = when {
+                        date == today -> MaterialTheme.colorScheme.primaryContainer
+                        !workDay -> header.copy(alpha = 0.4f)
+                        else -> Color.Transparent
+                    }
+                    val absence = data.absences.firstOrNull { it.date == date }
+                    val shifts = rows.filter { dateOf(it) == date }.sortedBy { it.start }.ifEmpty { listOf(null) }
+                    shifts.forEachIndexed { i, s ->
+                        Row {
+                            // Tapping the day adds a second shift on that day.
+                            SheetCell(
+                                if (i == 0) date.format(dayFmt) else "+",
+                                background = background,
+                                bold = date == today,
+                                onClick = if (s == null) null else {
+                                    { cell = Cell(date, null, isEnd = false) }
+                                },
+                            )
+                            SheetCell(
+                                s?.let { clock(it.start, zone) } ?: "",
+                                background = background,
+                                onClick = { cell = Cell(date, s, isEnd = false) },
+                            )
+                            SheetCell(
+                                when {
+                                    s == null -> ""
+                                    s.id == RUNNING -> "now…"
+                                    s.end == null -> "?"
+                                    else -> clock(s.end, zone) +
+                                        if (BalanceCalculator.startDate(s.end, zone) != date) " +1" else ""
+                                },
+                                background = background,
+                                color = if (s != null && s.end == null) WatchColor else Color.Unspecified,
+                                onClick = { cell = Cell(date, s, isEnd = s != null) },
+                            )
+                            SheetCell(
+                                when {
+                                    s == null -> absence?.type?.label ?: ""
+                                    s.id != RUNNING && s.end == null -> ""
+                                    else -> formatMinutes((millisOf(s) / 60_000).toInt())
+                                },
+                                background = background,
+                                bold = true,
+                                onClick = if (s == null || s.id == RUNNING) null else {
+                                    { details = s }
+                                },
+                            )
+                        }
+                    }
+                }
             }
-        }
-        if (todaySessions.isEmpty() && active == null) {
+
             Text(
-                "Nothing logged yet. Start the timer, or add hours you worked earlier.",
+                "Tap a time to change it. Tap Hours for breaks or delete.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
             )
-        } else {
-            if (active != null) {
-                LogRow(
-                    "${fmt(active.start, zone)} – now",
-                    formatMinutes((activeWorked / 60_000).toInt()),
-                    "${active.breakCount} break(s)",
-                )
-            }
-            todaySessions.forEach { s ->
-                HorizontalDivider()
-                LogRow(
-                    "${fmt(s.start, zone)} – ${fmt(s.end, zone)}",
-                    formatMinutes((s.workedMillis / 60_000).toInt()),
-                    sessionSubtitle(s),
-                )
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                if (active == null) {
+                    Text("Started earlier:")
+                    listOf(15 to "15m ago", 30 to "30m ago", 60 to "1h ago").forEach { (min, label) ->
+                        AssistChip(
+                            onClick = {
+                                repo.startWork(System.currentTimeMillis() - min * 60_000L)
+                                weekOffset = 0
+                                onChanged()
+                            },
+                            label = { Text(label) },
+                        )
+                    }
+                } else if (active.onBreak) {
+                    AssistChip(onClick = { repo.endBreak(); onChanged() }, label = { Text("End break") })
+                    Text("On break ${formatClock(now - active.breakStart!!)}")
+                } else {
+                    AssistChip(onClick = { repo.startBreak(); onChanged() }, label = { Text("Take a break") })
+                }
             }
         }
+
+        ExtendedFloatingActionButton(
+            onClick = {
+                if (active == null) repo.startWork() else repo.stopWork()
+                weekOffset = 0
+                onChanged()
+            },
+            modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+            containerColor = if (active == null) MaterialTheme.colorScheme.primary else BadColor,
+            contentColor = if (active == null) MaterialTheme.colorScheme.onPrimary else Color.White,
+            icon = { Icon(if (active == null) Icons.Filled.PlayArrow else Icons.Filled.Stop, contentDescription = null) },
+            text = { Text(if (active == null) "Start" else "Stop ${formatClock(activeMillis)}") },
+        )
     }
 
-    if (addingHours) {
-        AddHoursDialog(
-            onDismiss = { addingHours = false },
-            defaultBreakMinutes = settings.manualBreakMinutes,
-            onAdd = { start, end, breakMillis, tookBreak ->
-                repo.addManualSession(start, end, breakMillis, tookBreak)
+    cell?.let { c ->
+        val s = c.session
+        val running = s?.id == RUNNING
+        val current = if (c.isEnd) s?.end else s?.start
+        TimeDialog(
+            title = (if (c.isEnd) "Out · " else "In · ") + c.date.format(dayFmt),
+            initial = current?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalTime() } ?: LocalTime.now(zone),
+            clearLabel = when {
+                s == null -> null
+                !c.isEnd -> "Delete row"
+                s.end != null -> "Leave blank"
+                else -> null
+            },
+            onClear = {
+                when {
+                    s == null -> Unit
+                    running -> repo.cancelActiveSession()
+                    c.isEnd -> repo.setTimes(s.id, s.start, null)
+                    else -> repo.deleteSession(s.id)
+                }
                 onChanged()
-                addingHours = false
+                cell = null
+            },
+            onDismiss = { cell = null },
+            onPick = { time ->
+                fun at(date: LocalDate) = date.atTime(time).atZone(zone).toInstant().toEpochMilli()
+                // An "out" earlier than the "in" means the shift ran past midnight.
+                fun endAfter(start: Long) = at(c.date).let { if (it < start) at(c.date.plusDays(1)) else it }
+                when {
+                    s == null -> {
+                        val start = at(c.date)
+                        // An open shift for today starts the timer, so the hours count up live.
+                        val live = c.date == today && start <= System.currentTimeMillis()
+                        repo.addManualSession(start, null, 0, tookBreak = false, runAsActive = live)
+                    }
+                    running && c.isEnd -> repo.stopWork(endAfter(s.start))
+                    running -> repo.setActiveStart(at(c.date))
+                    c.isEnd -> repo.setTimes(s.id, s.start, endAfter(s.start))
+                    else -> {
+                        val start = at(c.date)
+                        val end = s.end?.let {
+                            val out = Instant.ofEpochMilli(it).atZone(zone).toLocalTime()
+                            val sameDay = c.date.atTime(out).atZone(zone).toInstant().toEpochMilli()
+                            if (sameDay < start) c.date.plusDays(1).atTime(out).atZone(zone).toInstant().toEpochMilli()
+                            else sameDay
+                        }
+                        repo.setTimes(s.id, start, end)
+                    }
+                }
+                onChanged()
+                cell = null
             },
         )
     }
 
-    askEnergyFor?.let { id ->
-        AlertDialog(
-            onDismissRequest = { askEnergyFor = null },
-            title = { Text("Session saved") },
-            text = {
-                Column {
-                    Text("How's your energy right now?")
-                    Spacer(Modifier.height(12.dp))
-                    EnergyLabels.forEachIndexed { i, label ->
-                        TextButton(onClick = { repo.setEnergy(id, i + 1); askEnergyFor = null }) {
-                            Text("${i + 1}  ·  $label")
-                        }
-                    }
-                }
+    details?.let { s ->
+        EditSessionDialog(
+            session = s,
+            defaultBreakMinutes = settings.manualBreakMinutes,
+            hasActiveSession = active != null,
+            onDismiss = { details = null },
+            onDelete = {
+                repo.deleteSession(s.id)
+                onChanged()
+                details = null
             },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { askEnergyFor = null }) { Text("Skip") } },
+            onSave = { res ->
+                repo.updateSession(s.id, res.start, res.end, res.breakMillis, res.manual, res.tookBreak, res.runTimer)
+                onChanged()
+                details = null
+            },
         )
     }
 }
 
 @Composable
-private fun LogRow(title: String, value: String, sub: String) {
-    Row(Modifier.fillMaxWidth().padding(vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+private fun Total(label: String, minutes: Int, goal: Int, modifier: Modifier = Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(formatMinutes(minutes), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold)
+        if (goal > 0) {
+            Text(
+                "of ${formatMinutes(goal)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        Text(value, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
     }
 }
 
-private fun sessionSubtitle(s: WorkSession): String =
-    if (s.manual) manualLabel(s)
-    else listOfNotNull("${s.breakCount} break(s)", s.energy?.let { EnergyLabels[it - 1] }).joinToString(" · ")
+@Composable
+private fun RowScope.SheetCell(
+    text: String,
+    background: Color,
+    color: Color = Color.Unspecified,
+    bold: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    Box(
+        Modifier.weight(1f).height(48.dp)
+            .background(background)
+            .border(BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant))
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text,
+            color = color,
+            fontWeight = if (bold) FontWeight.SemiBold else null,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            style = MaterialTheme.typography.bodyMedium,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimeDialog(
+    title: String,
+    initial: LocalTime,
+    clearLabel: String?,
+    onClear: () -> Unit,
+    onDismiss: () -> Unit,
+    onPick: (LocalTime) -> Unit,
+) {
+    val state = rememberTimePickerState(initial.hour, initial.minute, is24Hour = true)
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { TimePicker(state) },
+        confirmButton = { TextButton(onClick = { onPick(LocalTime.of(state.hour, state.minute)) }) { Text("OK") } },
+        dismissButton = {
+            Row {
+                if (clearLabel != null) TextButton(onClick = onClear) { Text(clearLabel) }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
+    )
+}
 
 /** "Added manually · 1h paid break" or "Added manually · skipped break +1h". */
 fun manualLabel(s: WorkSession): String = "Added manually · " + when {
@@ -299,4 +378,4 @@ fun manualLabel(s: WorkSession): String = "Added manually · " + when {
     else -> "no break"
 }
 
-private fun fmt(millis: Long, zone: ZoneId) = Instant.ofEpochMilli(millis).atZone(zone).format(timeFmt)
+private fun clock(millis: Long, zone: ZoneId) = Instant.ofEpochMilli(millis).atZone(zone).format(timeFmt)

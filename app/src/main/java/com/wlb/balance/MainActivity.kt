@@ -12,7 +12,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Summarize
-import androidx.compose.material.icons.outlined.Timer
+import androidx.compose.material.icons.outlined.TableChart
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -50,7 +50,7 @@ class MainActivity : ComponentActivity() {
                 val data by repo.data.collectAsStateWithLifecycle()
                 var tab by rememberSaveable { mutableIntStateOf(0) }
                 val tabs = listOf(
-                    "Today" to Icons.Outlined.Timer,
+                    "Hours" to Icons.Outlined.TableChart,
                     "Insights" to Icons.Outlined.Insights,
                     "Summary" to Icons.Outlined.Summarize,
                     "Settings" to Icons.Outlined.Settings,
@@ -73,7 +73,7 @@ class MainActivity : ComponentActivity() {
                     val changed = { Notifier.sync(this) }
                     when (tab) {
                         0 -> TodayScreen(data, repo, changed, mod)
-                        1 -> InsightsScreen(data, repo, mod)
+                        1 -> InsightsScreen(data, repo, changed, mod)
                         2 -> SummaryScreen(data, repo, changed, mod)
                         else -> SettingsScreen(data, repo, changed, mod)
                     }

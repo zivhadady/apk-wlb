@@ -9,15 +9,15 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.wlb.balance"
+        applicationId = "com.wlb.balance.hours"
         minSdk = 26
         targetSdk = 35
         versionCode = (project.findProperty("versionCode") as String?)?.toIntOrNull()
             ?: System.getenv("VERSION_CODE")?.toIntOrNull()
-            ?: 10001
+            ?: 10100
         versionName = (project.findProperty("versionName") as String?)?.takeIf { it.isNotBlank() }
             ?: System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() }
-            ?: "1.0.1"
+            ?: "1.1.0"
     }
 
     val keystorePath = (project.findProperty("keystorePath") as String?)
