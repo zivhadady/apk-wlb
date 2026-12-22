@@ -42,28 +42,29 @@ data class DayScore(
 }
 
 /**
- * One month of the time account. [target] is the plain monthly target (prorated for the first
- * tracked month); [carryIn] is the balance brought in from earlier months (+ = overtime).
- * The month's effective target is target - carryIn. [balance] = carryIn + worked - target,
- * which is what carries into the next month (still changing for the current month).
+ * One month of the time account. [target] is auto-calculated from work days × daily goal
+ * (minus absences, and prorated for the first past tracked month if started mid-month).
+ * [carryIn] is the balance brought in from earlier months (+ = overtime).
  */
 data class MonthSummary(
     val month: YearMonth,
     val workedMinutes: Int,
-    /** Monthly target after taking off days off (and prorating the first tracked month). */
+    val breakMinutes: Int = 0,
+    /** Monthly target after taking off days off (and prorating the first past tracked month). */
     val target: Int,
+    /** Scheduled work days counted in this month before absences. */
+    val scheduledWorkDays: Int = 0,
     val carryIn: Int,
     val isCurrent: Boolean,
     /** Work days off in this month and the hours they took off the target. */
     val absenceDays: Int = 0,
     val absenceMinutes: Int = 0,
 ) {
+    val netWorkDays: Int get() = (scheduledWorkDays - absenceDays).coerceAtLeast(0)
     val effectiveTarget: Int get() = (target - carryIn).coerceAtLeast(0)
     val difference: Int get() = workedMinutes - target
     val balance: Int get() = carryIn + difference
 }
-
-data class PeriodTotals(val weekMinutes: Int, val monthMinutes: Int)
 
 enum class BalanceLevel(private val en: String, private val he: String) {
     BALANCED("Balanced", "מאוזן"),
@@ -74,25 +75,51 @@ enum class BalanceLevel(private val en: String, private val he: String) {
     val label: String get() = tr(en, he)
 }
 
-data class WeekSummary(
-    val days: List<DayStats>, // oldest first, last entry is today
+data class MonthBalance(
+    val month: YearMonth,
+    val days: List<DayStats>,
     val totalMinutes: Int,
+    val targetMinutes: Int,
+    val workDaysCount: Int,
+    val breakMinutes: Int,
     val overtimeMinutes: Int,
     val lateMinutes: Int,
     val offDaysWorked: Int,
-    val averageEnergy: Double?,
+    val avgPerActiveDayMinutes: Int,
     val score: Int,
     val level: BalanceLevel,
     val insights: List<String>,
 )
 
 /**
- * Pure functions that turn raw sessions into daily stats and a 0–100 balance score.
- * Kept free of Android types so it can be unit tested on the JVM.
+ * Pure functions that turn raw sessions into daily/monthly stats, auto-calculated targets,
+ * and a 0–100 balance score. Kept free of Android types so it can be unit tested on the JVM.
  */
 object BalanceCalculator {
 
     private const val MINUTE = 60_000L
+
+    /** Auto-calculated target minutes for a full calendar [month]: (workDays − absences) × dailyGoal. */
+    fun monthTargetMinutes(
+        month: YearMonth,
+        settings: Settings,
+        absences: List<Absence> = emptyList(),
+    ): Int {
+        val all = workDaysBetween(month.atDay(1), month.atEndOfMonth(), settings.workDays)
+        val off = absentWorkDays(month.atDay(1), month.atEndOfMonth(), absences, settings.workDays)
+        return ((all - off).coerceAtLeast(0)) * settings.dailyGoalMinutes
+    }
+
+    /** Net work days in [month] after subtracting absences on work days. */
+    fun monthNetWorkDays(
+        month: YearMonth,
+        settings: Settings,
+        absences: List<Absence> = emptyList(),
+    ): Int {
+        val all = workDaysBetween(month.atDay(1), month.atEndOfMonth(), settings.workDays)
+        val off = absentWorkDays(month.atDay(1), month.atEndOfMonth(), absences, settings.workDays)
+        return (all - off).coerceAtLeast(0)
+    }
 
     /** Stats for one calendar day. Sessions are attributed to the day they started on. */
     fun dayStats(
@@ -112,44 +139,63 @@ object BalanceCalculator {
         return DayStats(
             date = date,
             workedMinutes = (todays.sumOf { it.workedMillis } / MINUTE).toInt(),
-            breakMinutes = (todays.sumOf { it.breakMillis } / MINUTE).toInt(),
+            breakMinutes = (todays.sumOf { it.takenBreakMillis } / MINUTE).toInt(),
             lateMinutes = (late / MINUTE).toInt(),
             sessions = todays.size,
             isWorkDay = date.dayOfWeek in settings.workDays,
         )
     }
 
-    fun weekSummary(
+    /** Monthly balance overview for [month] (all days 1..end of month). */
+    fun monthBalance(
+        month: YearMonth,
         today: LocalDate,
         sessions: List<WorkSession>,
         settings: Settings,
         zone: ZoneId,
-    ): WeekSummary {
-        val days = (6 downTo 0).map { dayStats(today.minusDays(it.toLong()), sessions, settings, zone) }
-        val weekStart = days.first().date
-        val weekSessions = sessions.filter { it.end != null && !startDate(it.start, zone).isBefore(weekStart) }
+        absences: List<Absence> = emptyList(),
+    ): MonthBalance {
+        val days = (1..month.lengthOfMonth()).map { dayStats(month.atDay(it), sessions, settings, zone) }
+        val monthSessions = sessions.filter {
+            it.end != null && YearMonth.from(startDate(it.start, zone)) == month
+        }
 
         val total = days.sumOf { it.workedMinutes }
-        val weeklyOver = (total - settings.weeklyLimitMinutes).coerceAtLeast(0)
+        val breakMin = days.sumOf { it.breakMinutes }
+        val netWorkDays = monthNetWorkDays(month, settings, absences)
+        val target = netWorkDays * settings.dailyGoalMinutes
+
+        // Measure overtime against elapsed work days in the current month (or full month for past months).
+        val currentMonth = YearMonth.from(today)
+        val elapsedEnd = when {
+            month.isBefore(currentMonth) -> month.atEndOfMonth()
+            month == currentMonth -> today
+            else -> month.atDay(1).minusDays(1)
+        }
+        val elapsedWorkDays = if (elapsedEnd.isBefore(month.atDay(1))) 0 else {
+            val all = workDaysBetween(month.atDay(1), elapsedEnd, settings.workDays)
+            val off = absentWorkDays(month.atDay(1), elapsedEnd, absences, settings.workDays)
+            (all - off).coerceAtLeast(0)
+        }
+        val elapsedGoal = elapsedWorkDays * settings.dailyGoalMinutes
+        val overtime = (total - maxOf(elapsedGoal, settings.dailyGoalMinutes)).coerceAtLeast(0)
+
         val longDays = days.count { it.workedMinutes > settings.dailyGoalMinutes + 60 }
-        val dailyOver = days.sumOf { (it.workedMinutes - settings.dailyGoalMinutes).coerceAtLeast(0) }
         val late = days.sumOf { it.lateMinutes }
         val offDaysWorked = days.count { !it.isWorkDay && it.workedMinutes >= 30 }
+        val activeDays = days.filter { it.workedMinutes > 0 }
+        val avgPerActive = if (activeDays.isEmpty()) 0 else total / activeDays.size
 
-        val longSessions = weekSessions.filter { it.workedMillis >= 2 * 60 * MINUTE }
+        val longSessions = monthSessions.filter { it.workedMillis >= 2 * 60 * MINUTE }
         val lowBreaks = longSessions.isNotEmpty() &&
-            longSessions.sumOf { it.breakMillis }.toDouble() / longSessions.sumOf { it.workedMillis } < 0.05
-
-        val energies = weekSessions.mapNotNull { it.energy }
-        val avgEnergy = if (energies.isEmpty()) null else energies.average()
+            longSessions.sumOf { it.takenBreakMillis }.toDouble() / longSessions.sumOf { it.workedMillis } < 0.05
 
         var score = 100
-        score -= minOf(30, weeklyOver / 60 * 5)
-        score -= minOf(20, longDays * 4)
-        score -= minOf(20, late / 15)
+        score -= minOf(30, overtime / 60 * 3)
+        score -= minOf(25, longDays * 3)
+        score -= minOf(20, late / 30)
         score -= minOf(15, offDaysWorked * 5)
         if (lowBreaks) score -= 10
-        if (avgEnergy != null && avgEnergy <= 2.0) score -= 10
         score = score.coerceIn(0, 100)
 
         val level = when {
@@ -161,20 +207,38 @@ object BalanceCalculator {
 
         val insights = buildList {
             if (total == 0) {
-                add(tr("No work tracked in the last 7 days yet. Tap Start on the Hours tab to begin.", "עדיין לא נרשמה עבודה ב-7 הימים האחרונים. לחצו על התחלה במסך השעות."))
+                add(tr("No hours logged this month yet.", "עדיין לא נרשמו שעות החודש."))
                 return@buildList
             }
-            if (weeklyOver > 0) add(tr("You're ${formatMinutes(weeklyOver)} over your weekly limit. Plan a lighter day soon.", "עברתם את המגבלה השבועית ב-${formatMinutes(weeklyOver)}. כדאי לתכנן יום קל."))
-            else add(tr("${formatMinutes(settings.weeklyLimitMinutes - total)} left before your weekly limit.", "נשארו ${formatMinutes(settings.weeklyLimitMinutes - total)} עד המגבלה השבועית."))
-            if (longDays > 0) add(tr("$longDays day(s) ran more than an hour past your daily goal.", "ימים שחרגו ביותר משעה מהיעד היומי: $longDays."))
-            if (late >= 60) add(tr("${formatMinutes(late)} of work happened after ${settings.eveningCutoffHour}:00. Protect your evenings.", "${formatMinutes(late)} של עבודה אחרי ${settings.eveningCutoffHour}:00. שמרו על הערבים."))
-            if (offDaysWorked > 0) add(tr("You worked on $offDaysWorked day(s) off. Rest days help you recover.", "ימי מנוחה שעבדתם בהם: $offDaysWorked. מנוחה עוזרת להתאושש."))
-            if (lowBreaks) add(tr("Long sessions with few breaks. Short breaks every ${settings.breakEveryMinutes.takeIf { it > 0 } ?: 90} min keep focus up.", "משמרות ארוכות עם מעט הפסקות. הפסקה קצרה כל ${settings.breakEveryMinutes.takeIf { it > 0 } ?: 90} דקות שומרת על ריכוז."))
-            if (avgEnergy != null && avgEnergy <= 2.0) add(tr("Your energy ratings are low this week. Consider slowing down.", "רמת האנרגיה נמוכה השבוע. כדאי להאט."))
-            if (score >= 80 && dailyOver == 0) add(tr("Great rhythm — you're staying within your goals.", "קצב מצוין — אתם עומדים ביעדים."))
+            if (total >= target && target > 0) {
+                val over = total - target
+                if (over > 0) add(tr("${formatMinutes(over)} over this month's ${formatMinutes(target)} target.", "${formatMinutes(over)} מעל היעד החודשי (${formatMinutes(target)})."))
+                else add(tr("Monthly target of ${formatMinutes(target)} reached.", "הגעתם ליעד החודשי (${formatMinutes(target)})."))
+            } else if (target > 0) {
+                add(tr("${formatMinutes(target - total)} left of ${formatMinutes(target)} monthly target.", "נשארו ${formatMinutes(target - total)} מתוך ${formatMinutes(target)} החודש."))
+            }
+            if (longDays > 0) add(tr("$longDays day(s) ran >1h past your ${formatMinutes(settings.dailyGoalMinutes)} daily goal.", "ימים שחרגו ביותר משעה מהיעד היומי: $longDays."))
+            if (late >= 60) add(tr("${formatMinutes(late)} worked after ${settings.eveningCutoffHour}:00.", "${formatMinutes(late)} עבודה אחרי ${settings.eveningCutoffHour}:00."))
+            if (offDaysWorked > 0) add(tr("Worked on $offDaysWorked non-work day(s).", "עבודה בימי מנוחה: $offDaysWorked."))
+            if (lowBreaks) add(tr("Long shifts with little break time.", "משמרות ארוכות עם מעט הפסקות."))
+            if (score >= 80 && longDays == 0 && offDaysWorked == 0) add(tr("Steady pace — staying balanced.", "קצב מאוזן וטוב החודש."))
         }
 
-        return WeekSummary(days, total, weeklyOver, late, offDaysWorked, avgEnergy, score, level, insights)
+        return MonthBalance(
+            month = month,
+            days = days,
+            totalMinutes = total,
+            targetMinutes = target,
+            workDaysCount = netWorkDays,
+            breakMinutes = breakMin,
+            overtimeMinutes = overtime,
+            lateMinutes = late,
+            offDaysWorked = offDaysWorked,
+            avgPerActiveDayMinutes = avgPerActive,
+            score = score,
+            level = level,
+            insights = insights,
+        )
     }
 
     /** Minutes worked in sessions that started between [from] and [to], both inclusive. */
@@ -185,20 +249,17 @@ object BalanceCalculator {
         return (millis / MINUTE).toInt()
     }
 
+    /** Break minutes taken in completed sessions that started between [from] and [to], both inclusive. */
+    fun breakMinutesBetween(from: LocalDate, to: LocalDate, sessions: List<WorkSession>, zone: ZoneId): Int {
+        val millis = sessions
+            .filter { it.end != null && startDate(it.start, zone).let { d -> !d.isBefore(from) && !d.isAfter(to) } }
+            .sumOf { it.takenBreakMillis }
+        return (millis / MINUTE).toInt()
+    }
+
     /** First day of the calendar week containing [date], using the given first day of week. */
     fun weekStart(date: LocalDate, firstDay: DayOfWeek = DayOfWeek.MONDAY): LocalDate =
         date.with(TemporalAdjusters.previousOrSame(firstDay))
-
-    /** Minutes worked so far in the calendar week and month that contain [today]. */
-    fun periodTotals(
-        today: LocalDate,
-        sessions: List<WorkSession>,
-        zone: ZoneId,
-        firstDay: DayOfWeek = DayOfWeek.MONDAY,
-    ): PeriodTotals = PeriodTotals(
-        weekMinutes = minutesBetween(weekStart(today, firstDay), today, sessions, zone),
-        monthMinutes = minutesBetween(today.withDayOfMonth(1), today, sessions, zone),
-    )
 
     /**
      * A 0–100 score for one day: reaching the daily goal (60), taking breaks (15),
@@ -226,7 +287,7 @@ object BalanceCalculator {
         val goal = settings.dailyGoalMinutes.coerceAtLeast(1)
         val hours = (DayScore.HOURS_MAX * minOf(worked, goal) / goal)
 
-        val restMillis = day.sumOf { it.breakMillis + it.paidBreakMillis }
+        val restMillis = day.sumOf { it.takenBreakMillis }
         val skippedBreak = day.any { it.creditMillis > 0 }
         val breaks = when {
             skippedBreak -> 0
@@ -260,10 +321,36 @@ object BalanceCalculator {
         return DayScore(date, worked, score, label, hours, breaks, energy, evening, penalty, overUnder)
     }
 
+    /** Summary for a single calendar [month] with no prior carry-in (used when no history exists yet). */
+    fun emptyMonthSummary(
+        month: YearMonth,
+        settings: Settings,
+        absences: List<Absence> = emptyList(),
+        isCurrent: Boolean = true,
+    ): MonthSummary {
+        val start = month.atDay(1)
+        val end = month.atEndOfMonth()
+        val scheduled = workDaysBetween(start, end, settings.workDays)
+        val offDays = absentWorkDays(start, end, absences, settings.workDays)
+        val offMinutes = offDays * settings.dailyGoalMinutes
+        val target = ((scheduled - offDays).coerceAtLeast(0)) * settings.dailyGoalMinutes
+        return MonthSummary(
+            month = month,
+            workedMinutes = 0,
+            breakMinutes = 0,
+            target = target,
+            scheduledWorkDays = scheduled,
+            carryIn = 0,
+            isCurrent = isCurrent,
+            absenceDays = offDays,
+            absenceMinutes = offMinutes,
+        )
+    }
+
     /**
      * The time account from the first tracked month up to the month of [today], oldest first.
-     * Over- and under-time of each finished month carries into the next one.
-     * Empty when there are no sessions or the monthly target is off.
+     * Each month's target is auto-calculated as (workDays − absences) × dailyGoalMinutes
+     * (prorated from the first tracked day for past months so pre-install days don't create debt).
      */
     fun monthSummaries(
         today: LocalDate,
@@ -273,7 +360,7 @@ object BalanceCalculator {
         absences: List<Absence> = emptyList(),
     ): List<MonthSummary> {
         val completed = sessions.filter { it.end != null }
-        if (completed.isEmpty() || settings.monthlyTargetMinutes <= 0) return emptyList()
+        if (completed.isEmpty() || settings.dailyGoalMinutes <= 0 || settings.workDays.isEmpty()) return emptyList()
         val firstDay = completed.minOf { startDate(it.start, zone) }
         val current = YearMonth.from(today)
         var month = YearMonth.from(firstDay)
@@ -283,18 +370,24 @@ object BalanceCalculator {
             val start = month.atDay(1)
             val end = month.atEndOfMonth()
             val worked = minutesBetween(start, end, completed, zone)
-            // Prorate the first month from the day tracking began.
-            val first = month == YearMonth.from(firstDay)
-            val base = if (first) {
-                val all = workDaysBetween(start, end, settings.workDays)
-                val tracked = workDaysBetween(firstDay, end, settings.workDays)
-                if (all == 0) 0 else settings.monthlyTargetMinutes * tracked / all
-            } else settings.monthlyTargetMinutes
-            val offDays = absentWorkDays(if (first) firstDay else start, end, absences, settings.workDays)
+            val breaks = breakMinutesBetween(start, end, completed, zone)
+            // Prorate a past first month from the day tracking began; current month uses full calendar month.
+            val prorate = month == YearMonth.from(firstDay) && month.isBefore(current)
+            val from = if (prorate) firstDay else start
+            val scheduled = workDaysBetween(from, end, settings.workDays)
+            val offDays = absentWorkDays(from, end, absences, settings.workDays)
             val offMinutes = offDays * settings.dailyGoalMinutes
+            val target = ((scheduled - offDays).coerceAtLeast(0)) * settings.dailyGoalMinutes
             val summary = MonthSummary(
-                month, worked, (base - offMinutes).coerceAtLeast(0), carry,
-                isCurrent = month == current, absenceDays = offDays, absenceMinutes = offMinutes,
+                month = month,
+                workedMinutes = worked,
+                breakMinutes = breaks,
+                target = target,
+                scheduledWorkDays = scheduled,
+                carryIn = carry,
+                isCurrent = month == current,
+                absenceDays = offDays,
+                absenceMinutes = offMinutes,
             )
             out += summary
             carry = summary.balance

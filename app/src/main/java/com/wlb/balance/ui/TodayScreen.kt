@@ -1,11 +1,5 @@
 package com.wlb.balance.ui
 
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
-import com.wlb.balance.data.isHebrew
-import com.wlb.balance.data.ltr
-import com.wlb.balance.data.tr
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -13,14 +7,19 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -38,6 +37,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -49,24 +49,31 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.wlb.balance.data.AppData
 import com.wlb.balance.data.BalanceCalculator
 import com.wlb.balance.data.BalanceCalculator.formatMinutes
 import com.wlb.balance.data.Repository
 import com.wlb.balance.data.WorkSession
+import com.wlb.balance.data.isHebrew
+import com.wlb.balance.data.ltr
+import com.wlb.balance.data.tr
 import kotlinx.coroutines.delay
 import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.YearMonth
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 
 private val timeFmt get() = DateTimeFormatter.ofPattern("HH:mm")
 private val dayFmt get() = DateTimeFormatter.ofPattern("EEE d")
-private val rangeFmt get() = DateTimeFormatter.ofPattern("d MMM")
+private val monthTitleFmt get() = DateTimeFormatter.ofPattern("MMMM yyyy")
+private val shortMonthFmt get() = DateTimeFormatter.ofPattern("MMM yyyy")
 
 val EnergyLabels get() = if (isHebrew) listOf("מותש", "נמוכה", "בסדר", "טובה", "מצוינת")
 else listOf("Drained", "Low", "Okay", "Good", "Great")
@@ -77,7 +84,7 @@ private const val RUNNING = -1L
 /** A tapped "In" or "Out" cell. [session] is null on an empty day. */
 private data class Cell(val date: LocalDate, val session: WorkSession?, val isEnd: Boolean)
 
-/** The first screen: the week as a spreadsheet of start and end times. */
+/** The first screen: the month as a spreadsheet of In, Out, Break, and Hours. */
 @Composable
 fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier: Modifier = Modifier) {
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -87,139 +94,264 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
             delay(1000)
         }
     }
-    var weekOffset by rememberSaveable { mutableIntStateOf(0) }
+    var monthOffset by rememberSaveable { mutableIntStateOf(0) }
     var cell by remember { mutableStateOf<Cell?>(null) }
     var details by remember { mutableStateOf<WorkSession?>(null) }
+    var editingActive by remember { mutableStateOf(false) }
 
     val zone = ZoneId.systemDefault()
     val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
     val settings = data.settings
     val active = data.active
     val activeMillis = active?.workedMillis(now) ?: 0L
+    val activeBreakMillis = active?.takenBreakMillis(now) ?: 0L
+
     val rows = data.sessions + listOfNotNull(
         active?.let { WorkSession(id = RUNNING, start = it.start, manual = it.manual) },
     )
     fun dateOf(s: WorkSession) = BalanceCalculator.startDate(s.start, zone)
     fun millisOf(s: WorkSession) = if (s.id == RUNNING) activeMillis else s.workedMillis
-    fun minutesOn(days: List<LocalDate>) = (rows.filter { dateOf(it) in days }.sumOf { millisOf(it) } / 60_000).toInt()
+    fun breakMillisOf(s: WorkSession) = if (s.id == RUNNING) activeBreakMillis else s.takenBreakMillis
 
-    val firstDay = BalanceCalculator.weekStart(today, settings.weekStart).plusWeeks(weekOffset.toLong())
-    val week = (0L..6L).map { firstDay.plusDays(it) }
+    val currentMonth = YearMonth.from(today).plusMonths(monthOffset.toLong())
+    val monthDays = (1..currentMonth.lengthOfMonth()).map { currentMonth.atDay(it) }
+    val monthSet = monthDays.toSet()
+
+    val todayMinutes = (rows.filter { dateOf(it) == today }.sumOf { millisOf(it) } / 60_000).toInt()
+    val monthMinutes = (rows.filter { dateOf(it) in monthSet }.sumOf { millisOf(it) } / 60_000).toInt()
+    val monthBreakMinutes = (rows.filter { dateOf(it) in monthSet }.sumOf { breakMillisOf(it) } / 60_000).toInt()
+
+    val netWorkDays = BalanceCalculator.monthNetWorkDays(currentMonth, settings, data.absences)
+    val monthTarget = netWorkDays * settings.dailyGoalMinutes
+
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (monthOffset == 0) (today.dayOfMonth - 4).coerceAtLeast(0) else 0,
+    )
+
+    val headerBg = MaterialTheme.colorScheme.surfaceVariant
+    val offBg = offDayBackground()
+    val offFg = offDayContentColor()
+    val absBg = absenceRowBackground()
 
     Box(modifier.fillMaxSize()) {
-        Column(
-            Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-                .padding(start = 12.dp, end = 12.dp, top = 16.dp, bottom = 96.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
+        Column(Modifier.fillMaxSize().padding(horizontal = 10.dp, vertical = 10.dp)) {
             Row(Modifier.fillMaxWidth()) {
-                Total(tr("Today", "היום"), minutesOn(listOf(today)), settings.dailyGoalMinutes, Modifier.weight(1f))
-                Total(
-                    if (weekOffset == 0) tr("This week", "השבוע") else tr("That week", "אותו שבוע"),
-                    minutesOn(week), settings.weeklyTargetMinutes, Modifier.weight(1f),
-                )
+                val todaySub = if (today.dayOfWeek in settings.workDays) {
+                    tr("of ${formatMinutes(settings.dailyGoalMinutes)}", "מתוך ${formatMinutes(settings.dailyGoalMinutes)}")
+                } else {
+                    tr("Non-work day", "יום מנוחה")
+                }
+                Total(tr("Today", "היום"), todayMinutes, todaySub, Modifier.weight(1f))
+
+                val monthLabel = if (monthOffset == 0) tr("This month", "החודש") else currentMonth.format(shortMonthFmt)
+                val monthSub = if (monthTarget > 0) {
+                    tr(
+                        "of ${formatMinutes(monthTarget)} ($netWorkDays×${formatMinutes(settings.dailyGoalMinutes)})",
+                        "מתוך ${formatMinutes(monthTarget)} ($netWorkDays×${formatMinutes(settings.dailyGoalMinutes)})",
+                    )
+                } else ""
+                Total(monthLabel, monthMinutes, monthSub, Modifier.weight(1f))
             }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { weekOffset-- }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = tr("Previous week", "שבוע קודם"))
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = { monthOffset-- }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowLeft, contentDescription = tr("Previous month", "חודש קודם"))
                 }
                 Text(
-                    "${week.first().format(rangeFmt)} – ${week.last().format(rangeFmt)}",
-                    modifier = Modifier.weight(1f).clickable { weekOffset = 0 },
+                    currentMonth.format(monthTitleFmt),
+                    modifier = Modifier.weight(1f).clickable { monthOffset = 0 },
                     textAlign = TextAlign.Center,
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
-                IconButton(onClick = { weekOffset++ }) {
-                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = tr("Next week", "שבוע הבא"))
+                IconButton(onClick = { monthOffset++ }) {
+                    Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = tr("Next month", "חודש הבא"))
                 }
             }
 
-            Column {
-                val header = MaterialTheme.colorScheme.surfaceVariant
-                Row {
-                    listOf(tr("Day", "יום"), tr("In", "כניסה"), tr("Out", "יציאה"), tr("Hours", "שעות")).forEach { SheetCell(it, background = header, bold = true) }
+            // Color legend + quick break toggle when a shift is running
+            Row(
+                Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Box(
+                        Modifier.size(12.dp)
+                            .background(offBg, CircleShape)
+                            .border(0.5.dp, offFg.copy(alpha = 0.5f), CircleShape),
+                    )
+                    Text(
+                        tr("Non-work day", "יום מנוחה"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                week.forEach { date ->
-                    val workDay = date.dayOfWeek in settings.workDays
-                    val background = when {
-                        date == today -> MaterialTheme.colorScheme.primaryContainer
-                        !workDay -> header.copy(alpha = 0.4f)
-                        else -> Color.Transparent
+                Spacer(Modifier.weight(1f))
+                if (active != null) {
+                    if (active.onBreak) {
+                        AssistChip(
+                            onClick = { repo.endBreak(); onChanged() },
+                            label = { Text(tr("End break", "סיום הפסקה") + " · " + formatClock(now - active.breakStart!!)) },
+                        )
+                    } else {
+                        AssistChip(
+                            onClick = { repo.startBreak(); onChanged() },
+                            label = { Text(tr("Take a break", "יציאה להפסקה")) },
+                        )
                     }
+                }
+            }
+
+            // Pinned column header
+            Row(Modifier.fillMaxWidth()) {
+                SheetCell(tr("Day", "יום"), weight = 1.15f, background = headerBg, bold = true)
+                SheetCell(tr("In", "כניסה"), weight = 1f, background = headerBg, bold = true)
+                SheetCell(tr("Out", "יציאה"), weight = 1f, background = headerBg, bold = true)
+                SheetCell(tr("Break", "הפסקה"), weight = 0.9f, background = headerBg, bold = true)
+                SheetCell(tr("Hours", "שעות"), weight = 1.05f, background = headerBg, bold = true)
+            }
+
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                contentPadding = PaddingValues(bottom = 84.dp),
+            ) {
+                items(monthDays, key = { it.dayOfMonth }) { date ->
+                    val workDay = date.dayOfWeek in settings.workDays
+                    val isToday = date == today
                     val absence = data.absences.firstOrNull { it.date == date }
+                    val background = when {
+                        !workDay -> offBg
+                        isToday -> MaterialTheme.colorScheme.primaryContainer
+                        absence != null -> absBg
+                        else -> MaterialTheme.colorScheme.surface
+                    }
+                    val rowTextColor = if (!workDay) offFg else Color.Unspecified
                     val shifts = rows.filter { dateOf(it) == date }.sortedBy { it.start }.ifEmpty { listOf(null) }
-                    shifts.forEachIndexed { i, s ->
-                        Row {
-                            // Tapping the day adds a second shift on that day.
-                            SheetCell(
-                                if (i == 0) date.format(dayFmt) else "+",
-                                background = background,
-                                bold = date == today,
-                                onClick = if (s == null) null else {
-                                    { cell = Cell(date, null, isEnd = false) }
-                                },
-                            )
-                            SheetCell(
-                                s?.let { clock(it.start, zone) } ?: "",
-                                background = background,
-                                onClick = { cell = Cell(date, s, isEnd = false) },
-                            )
-                            SheetCell(
-                                when {
-                                    s == null -> ""
-                                    s.id == RUNNING -> tr("now…", "עכשיו…")
-                                    s.end == null -> "?"
-                                    else -> ltr(
-                                        clock(s.end, zone) +
-                                            if (BalanceCalculator.startDate(s.end, zone) != date) " +1" else "",
-                                    )
-                                },
-                                background = background,
-                                color = if (s != null && s.end == null) WatchColor else Color.Unspecified,
-                                onClick = { cell = Cell(date, s, isEnd = s != null) },
-                            )
-                            SheetCell(
-                                when {
-                                    s == null -> absence?.type?.label ?: ""
-                                    s.id != RUNNING && s.end == null -> ""
-                                    else -> formatMinutes((millisOf(s) / 60_000).toInt())
-                                },
-                                background = background,
-                                bold = true,
-                                onClick = if (s == null || s.id == RUNNING) null else {
-                                    { details = s }
-                                },
-                            )
+
+                    Column(
+                        modifier = if (isToday) {
+                            Modifier.border(BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary))
+                        } else Modifier,
+                    ) {
+                        shifts.forEachIndexed { i, s ->
+                            val breakLabel = when {
+                                s == null -> ""
+                                s.id == RUNNING -> {
+                                    val bm = (activeBreakMillis / 60_000).toInt()
+                                    when {
+                                        active?.onBreak == true -> formatMinutes(bm) + "…"
+                                        bm > 0 -> formatMinutes(bm)
+                                        active?.creditMillis?.let { it > 0 } == true -> tr("0m", "0 דק׳")
+                                        else -> ""
+                                    }
+                                }
+                                else -> {
+                                    val bm = (s.takenBreakMillis / 60_000).toInt()
+                                    when {
+                                        bm > 0 -> formatMinutes(bm)
+                                        s.creditMillis > 0 -> tr("0m", "0 דק׳")
+                                        else -> ""
+                                    }
+                                }
+                            }
+
+                            val editShift: (() -> Unit)? = when {
+                                s == null -> null
+                                s.id == RUNNING -> ({ editingActive = true })
+                                else -> ({ details = s })
+                            }
+
+                            Row(Modifier.fillMaxWidth()) {
+                                // Tapping a filled day adds a second shift on that day.
+                                SheetCell(
+                                    text = if (i == 0) date.format(dayFmt) else "+",
+                                    weight = 1.15f,
+                                    background = background,
+                                    color = rowTextColor,
+                                    bold = isToday || !workDay,
+                                    onClick = if (s == null) null else {
+                                        { cell = Cell(date, null, isEnd = false) }
+                                    },
+                                )
+                                SheetCell(
+                                    text = s?.let { clock(it.start, zone) } ?: "",
+                                    weight = 1f,
+                                    background = background,
+                                    color = rowTextColor,
+                                    onClick = { cell = Cell(date, s, isEnd = false) },
+                                )
+                                SheetCell(
+                                    text = when {
+                                        s == null -> ""
+                                        s.id == RUNNING -> tr("now…", "עכשיו…")
+                                        s.end == null -> "?"
+                                        else -> ltr(
+                                            clock(s.end, zone) +
+                                                if (BalanceCalculator.startDate(s.end, zone) != date) " +1" else "",
+                                        )
+                                    },
+                                    weight = 1f,
+                                    background = background,
+                                    color = if (s != null && s.end == null) WatchColor else rowTextColor,
+                                    onClick = { cell = Cell(date, s, isEnd = s != null) },
+                                )
+                                SheetCell(
+                                    text = breakLabel,
+                                    weight = 0.9f,
+                                    background = background,
+                                    color = rowTextColor,
+                                    onClick = editShift ?: { cell = Cell(date, null, isEnd = false) },
+                                )
+                                SheetCell(
+                                    text = when {
+                                        s == null -> absence?.type?.label ?: ""
+                                        s.id != RUNNING && s.end == null -> ""
+                                        else -> formatMinutes((millisOf(s) / 60_000).toInt())
+                                    },
+                                    weight = 1.05f,
+                                    background = background,
+                                    color = rowTextColor,
+                                    bold = true,
+                                    onClick = editShift,
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            Text(
-                tr("Tap a time to change it. Tap Hours for breaks or delete.", "לחצו על שעה כדי לשנות. לחצו על ״שעות״ להפסקות או מחיקה."),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (active == null) {
-                    Text(tr("Started earlier:", "התחלתי לפני:"))
-                    listOf(15 to tr("15m ago", "רבע שעה"), 30 to tr("30m ago", "חצי שעה"), 60 to tr("1h ago", "שעה")).forEach { (min, label) ->
-                        AssistChip(
-                            onClick = {
-                                repo.startWork(System.currentTimeMillis() - min * 60_000L)
-                                weekOffset = 0
-                                onChanged()
-                            },
-                            label = { Text(label) },
+                // Month total footer row
+                item(key = "month-total") {
+                    Row(Modifier.fillMaxWidth()) {
+                        SheetCell(tr("Total", "סה״כ"), weight = 1.15f, background = headerBg, bold = true)
+                        SheetCell("", weight = 1f, background = headerBg)
+                        SheetCell("", weight = 1f, background = headerBg)
+                        SheetCell(
+                            if (monthBreakMinutes > 0) formatMinutes(monthBreakMinutes) else "—",
+                            weight = 0.9f,
+                            background = headerBg,
+                            bold = true,
+                        )
+                        SheetCell(
+                            formatMinutes(monthMinutes),
+                            weight = 1.05f,
+                            background = headerBg,
+                            bold = true,
                         )
                     }
-                } else if (active.onBreak) {
-                    AssistChip(onClick = { repo.endBreak(); onChanged() }, label = { Text(tr("End break", "סיום הפסקה")) })
-                    Text(tr("On break", "בהפסקה") + " " + formatClock(now - active.breakStart!!))
-                } else {
-                    AssistChip(onClick = { repo.startBreak(); onChanged() }, label = { Text(tr("Take a break", "יציאה להפסקה")) })
+                    Text(
+                        tr(
+                            "Tap In/Out to set times, or Break/Hours to edit break or delete.",
+                            "לחצו על כניסה/יציאה לשינוי שעה, או על הפסקה/שעות לעריכה ומחיקה.",
+                        ),
+                        modifier = Modifier.padding(top = 8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -227,7 +359,7 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
         ExtendedFloatingActionButton(
             onClick = {
                 if (active == null) repo.startWork() else repo.stopWork()
-                weekOffset = 0
+                monthOffset = 0
                 onChanged()
             },
             modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
@@ -311,18 +443,37 @@ fun TodayScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modifier
             },
         )
     }
+
+    if (editingActive && active != null) {
+        EditActiveSessionDialog(
+            active = active,
+            defaultBreakMinutes = settings.manualBreakMinutes,
+            onDismiss = { editingActive = false },
+            onDelete = {
+                repo.cancelActiveSession()
+                onChanged()
+                editingActive = false
+            },
+            onSave = { res ->
+                repo.updateActiveSession(res.start, res.end, res.breakMillis, res.manual, res.tookBreak, res.runTimer)
+                onChanged()
+                editingActive = false
+            },
+        )
+    }
 }
 
 @Composable
-private fun Total(label: String, minutes: Int, goal: Int, modifier: Modifier = Modifier) {
+private fun Total(label: String, minutes: Int, subtitle: String, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(label, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Text(formatMinutes(minutes), style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.SemiBold)
-        if (goal > 0) {
+        Text(label, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(formatMinutes(minutes), style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.SemiBold)
+        if (subtitle.isNotEmpty()) {
             Text(
-                tr("of ${formatMinutes(goal)}", "מתוך ${formatMinutes(goal)}"),
+                subtitle,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
             )
         }
     }
@@ -331,16 +482,18 @@ private fun Total(label: String, minutes: Int, goal: Int, modifier: Modifier = M
 @Composable
 private fun RowScope.SheetCell(
     text: String,
+    weight: Float,
     background: Color,
     color: Color = Color.Unspecified,
     bold: Boolean = false,
     onClick: (() -> Unit)? = null,
 ) {
     Box(
-        Modifier.weight(1f).height(48.dp)
+        Modifier.weight(weight).height(44.dp)
             .background(background)
             .border(BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant))
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 2.dp),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -349,7 +502,7 @@ private fun RowScope.SheetCell(
             fontWeight = if (bold) FontWeight.SemiBold else null,
             textAlign = TextAlign.Center,
             maxLines = 2,
-            style = MaterialTheme.typography.bodyMedium,
+            style = MaterialTheme.typography.bodySmall,
         )
     }
 }

@@ -19,6 +19,8 @@ data class WorkSession(
     val creditMillis: Long = 0,
 ) {
     val workedMillis: Long get() = if (end == null) 0L else (end - start - breakMillis + creditMillis).coerceAtLeast(0)
+    /** Total break time actually taken (paused timer breaks + manual paid breaks). */
+    val takenBreakMillis: Long get() = if (end == null) 0L else breakMillis + paidBreakMillis
 }
 
 /** The session that is currently running, if any. */
@@ -41,14 +43,12 @@ data class ActiveSession(
     }
 
     fun breakMillis(now: Long): Long = breakMillis + (breakStart?.let { now - it } ?: 0)
+
+    fun takenBreakMillis(now: Long): Long = if (manual) paidBreakMillis else breakMillis(now)
 }
 
 data class Settings(
     val dailyGoalMinutes: Int = 8 * 60,
-    val weeklyLimitMinutes: Int = 40 * 60,
-    /** Hours the user wants to reach in a calendar week / month. 0 = no target. */
-    val weeklyTargetMinutes: Int = 40 * 60,
-    val monthlyTargetMinutes: Int = 160 * 60,
     /** Default break length for hours added by hand. Breaks are paid; a skipped one adds this much work. */
     val manualBreakMinutes: Int = 60,
     /** 0 = reminders off. */
@@ -59,9 +59,10 @@ data class Settings(
         DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY, DayOfWeek.THURSDAY, DayOfWeek.FRIDAY,
     ),
     val notificationsEnabled: Boolean = true,
-    /** First day of the week for weekly targets. */
-    val weekStart: DayOfWeek = DayOfWeek.SUNDAY,
-)
+) {
+    /** Automatically calculated weekly hours from work days × daily goal. */
+    val weeklyGoalMinutes: Int get() = workDays.size * dailyGoalMinutes
+}
 
 enum class AbsenceType(private val en: String, private val he: String) {
     SICK("Sick day", "מחלה"),

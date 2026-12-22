@@ -309,14 +309,10 @@ class Repository private constructor(private val file: File) {
             val st = d.settings
             put("settings", JSONObject().apply {
                 put("dailyGoalMinutes", st.dailyGoalMinutes)
-                put("weeklyLimitMinutes", st.weeklyLimitMinutes)
-                put("weeklyTargetMinutes", st.weeklyTargetMinutes)
-                put("monthlyTargetMinutes", st.monthlyTargetMinutes)
                 put("manualBreakMinutes", st.manualBreakMinutes)
                 put("breakEveryMinutes", st.breakEveryMinutes)
                 put("eveningCutoffHour", st.eveningCutoffHour)
                 put("notificationsEnabled", st.notificationsEnabled)
-                put("weekStart", st.weekStart.value)
                 put("workDays", JSONArray(st.workDays.map { it.value }))
             })
         }
@@ -354,14 +350,10 @@ class Repository private constructor(private val file: File) {
             val settings = o.optJSONObject("settings")?.let { s ->
                 Settings(
                     dailyGoalMinutes = s.optInt("dailyGoalMinutes", defaults.dailyGoalMinutes),
-                    weeklyLimitMinutes = s.optInt("weeklyLimitMinutes", defaults.weeklyLimitMinutes),
-                    weeklyTargetMinutes = s.optInt("weeklyTargetMinutes", defaults.weeklyTargetMinutes),
-                    monthlyTargetMinutes = s.optInt("monthlyTargetMinutes", defaults.monthlyTargetMinutes),
                     manualBreakMinutes = s.optInt("manualBreakMinutes", defaults.manualBreakMinutes),
                     breakEveryMinutes = s.optInt("breakEveryMinutes", defaults.breakEveryMinutes),
                     eveningCutoffHour = s.optInt("eveningCutoffHour", defaults.eveningCutoffHour),
                     notificationsEnabled = s.optBoolean("notificationsEnabled", true),
-                    weekStart = DayOfWeek.of(s.optInt("weekStart", defaults.weekStart.value)),
                     workDays = s.optJSONArray("workDays")?.let { arr ->
                         (0 until arr.length()).map { DayOfWeek.of(arr.getInt(it)) }.toSet()
                     } ?: defaults.workDays,
