@@ -1,5 +1,6 @@
 package com.wlb.balance.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.Canvas
 import com.wlb.balance.data.DayScore
 import androidx.compose.foundation.layout.width
@@ -38,7 +39,6 @@ import com.wlb.balance.data.BalanceLevel
 import com.wlb.balance.data.BalanceCalculator.formatMinutes
 import com.wlb.balance.data.DayStats
 import java.time.format.TextStyle
-import java.util.Locale
 
 fun levelColor(level: BalanceLevel): Color = when (level) {
     BalanceLevel.BALANCED -> GoodColor
@@ -127,7 +127,7 @@ fun WeekBars(days: List<DayStats>, goalMinutes: Int, modifier: Modifier = Modifi
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceAround) {
             days.forEach { d ->
                 Text(
-                    d.date.dayOfWeek.getDisplayName(TextStyle.SHORT, Locale.getDefault()).take(3),
+                    d.date.dayOfWeek.getDisplayName(TextStyle.SHORT, LocalConfiguration.current.locales[0]).take(3),
                     style = MaterialTheme.typography.labelSmall,
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

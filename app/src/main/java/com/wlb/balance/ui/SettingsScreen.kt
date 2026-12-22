@@ -1,5 +1,6 @@
 package com.wlb.balance.ui
 
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -34,7 +35,7 @@ import com.wlb.balance.data.BalanceCalculator.formatMinutes
 import com.wlb.balance.data.Repository
 import java.time.DayOfWeek
 import java.time.format.TextStyle
-import java.util.Locale
+
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -105,7 +106,7 @@ fun SettingsScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modif
                 FilterChip(
                     selected = s.weekStart == day,
                     onClick = { repo.updateSettings { it.copy(weekStart = day) } },
-                    label = { Text(day.getDisplayName(TextStyle.FULL, Locale.getDefault())) },
+                    label = { Text(day.getDisplayName(TextStyle.FULL, LocalConfiguration.current.locales[0])) },
                 )
             }
         }
@@ -128,7 +129,7 @@ fun SettingsScreen(data: AppData, repo: Repository, onChanged: () -> Unit, modif
                             it.copy(workDays = if (selected) it.workDays - day else it.workDays + day)
                         }
                     },
-                    label = { Text(day.getDisplayName(TextStyle.SHORT, Locale.getDefault())) },
+                    label = { Text(day.getDisplayName(TextStyle.SHORT, LocalConfiguration.current.locales[0])) },
                 )
             }
         }

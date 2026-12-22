@@ -21,7 +21,7 @@ Copy `release/Balance-1.1.0.apk` to an Android 8.0+ phone and open it. It instal
 
 ## Build
 
-Requires JDK 17–21 and the Android SDK (platform 35).
+Requires JDK 17–21 and the Android SDK (platform 37).
 
 ```bash
 ./gradlew testDebugUnitTest   # balance-score unit tests
@@ -39,4 +39,4 @@ Requires JDK 17–21 and the Android SDK (platform 35).
   - `KEY_ALIAS`: key alias
   - `KEY_PASSWORD`: key password
 
-Stack: Kotlin 2.2, Jetpack Compose (Material 3), minSdk 26, targetSdk 35.
+Stack: Kotlin 2.4, Jetpack Compose (Material 3), minSdk 26, targetSdk 35, compileSdk 37.
